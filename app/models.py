@@ -5,14 +5,20 @@ from decimal import Decimal, ROUND_HALF_UP
 from app import db
 
 
-def _numero_valido(valor) -> bool:
-    """Retorna True apenas quando o valor e numerico finito (exclui None, NaN e Inf)."""
+def sanitizar_float(valor) -> float | None:
+    """Converte o valor para float finito ou retorna None para None, bool, NaN e Inf."""
     if valor is None or isinstance(valor, bool):
-        return False
+        return None
     try:
-        return math.isfinite(float(valor))
+        num = float(valor)
+        return num if math.isfinite(num) else None
     except (TypeError, ValueError):
-        return False
+        return None
+
+
+def _numero_valido(valor) -> bool:
+    """Retorna True apenas quando o valor e numerico finito."""
+    return sanitizar_float(valor) is not None
 
 
 def normalizar_texto(texto: str) -> str:
@@ -214,16 +220,13 @@ class LimiteLegal(db.Model):
                     violacoes.append("CONAMA 430/2011")
                 detalhes.append(f"eficiência ({ef_val:.1f}%) abaixo do mínimo de {self.eficiencia_minima_pct:.0f}%")
 
-        atende_decreto = True
         if self.limite_min_decreto8468 is not None and valor_medido < self.limite_min_decreto8468:
-            atende_decreto = False
             violacoes.append("Decreto Estadual 8.468/1976")
             detalhes.append(f"abaixo do mínimo de {self.limite_min_decreto8468} {self.unidade} (Decreto 8.468/1976 Art. 18)")
         estrito_decreto = (self.texto_decreto8468 or "").strip().startswith("<")
         if self.limite_max_decreto8468 is not None:
             excede_decreto = valor_medido >= self.limite_max_decreto8468 if estrito_decreto else valor_medido > self.limite_max_decreto8468
             if excede_decreto:
-                atende_decreto = False
                 if "Decreto Estadual 8.468/1976" not in violacoes:
                     violacoes.append("Decreto Estadual 8.468/1976")
                 if atende_conama and self.limite_max_conama430 is not None:
@@ -282,10 +285,10 @@ class LimiteLegal(db.Model):
                 "atingiu_meta": None
             }
 
-        v1 = float(valor_p1)
-        v2 = float(valor_p2)
-        bruto = ((v1 - v2) / v1) * 100.0
-        eficiencia = float(Decimal(str(bruto)).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+        d1 = Decimal(str(float(valor_p1)))
+        d2 = Decimal(str(float(valor_p2)))
+        bruto = ((d1 - d2) / d1) * Decimal("100")
+        eficiencia = float(bruto.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
 
         if self.eficiencia_minima_pct is not None:
             atingiu = eficiencia >= self.eficiencia_minima_pct
@@ -346,7 +349,3 @@ class LimiteLegal(db.Model):
 
     def __repr__(self):
         return f"<LimiteLegal {self.parametro} ({self.unidade})>"
-
-
-# Mantido por compatibilidade com scripts legados
-ParametroNorma = LimiteLegal

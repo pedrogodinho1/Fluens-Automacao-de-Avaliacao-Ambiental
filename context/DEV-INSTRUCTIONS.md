@@ -20,7 +20,7 @@ O objetivo do sistema é substituir o processo manual de conferência de laudos 
 
 - **Linguagem:** Python 3.14
 - **Framework Web:** Flask (rotas modulares em `app/routes.py`)
-- **ORM, Banco de Referência e Sessão:** Flask-SQLAlchemy com SQLite (`instance/monitoramento.db`) para normas, pontos de coleta e limites legais; armazenamento em memória isolado por sessão (`_SESSOES_LAUDOS`) para campanhas importadas (zerado ao reiniciar o servidor)
+- **ORM, Banco de Referência e Sessão:** Flask-SQLAlchemy com SQLite (`instance/monitoramento.db`) para normas, pontos de coleta e limites legais; armazenamento em memória isolado por sessão (`_SESSOES_LAUDOS`) com limite LRU e expiração por TTL de 6 horas para campanhas importadas (zerado ao reiniciar o servidor)
 - **Processamento de Planilhas:** pandas e openpyxl
 - **Processamento e Leitura de PDF:** pypdf (7.1.1)
 - **Geração de Relatórios PDF:** xhtml2pdf
@@ -34,7 +34,7 @@ O objetivo do sistema é substituir o processo manual de conferência de laudos 
 - **Paleta de Cores:**
   - Cor primária da marca: `#971E84` (Magenta/Roxo Evonik)
   - Hover de botões primários: `#7e186e`
-  - Fundo suave selecionado: `#fdf4fa` / `rgba(151, 30, 132, 0.05)`
+  - Fundo suave selecionado: `#fdf5fb` / `rgba(151, 30, 132, 0.05)`
   - Bordas de destaque: `rgba(151, 30, 132, 0.2)`
 - **Layout e Estética:**
   - Fundo em tom `#fafbfc` com grade blueprint técnica (`blueprint-grid`).
@@ -50,28 +50,42 @@ O objetivo do sistema é substituir o processo manual de conferência de laudos 
 ```text
 HACKATON/
 ├── app/
-│   ├── __init__.py            # Inicialização do Flask, dotenv, limite de upload (16 MB) e SQLAlchemy
-│   ├── models.py              # Modelos relacionais do banco SQLite
-│   ├── routes.py              # Rotas web (Excel, PDF, Dashboard, API JSON, exclusão e download)
-│   ├── services.py            # Regras de negócio, sessão em memória, parsers (Excel/PDF), dashboard e gerador PDF
+│   ├── __init__.py                   # Inicialização do Flask, dotenv, limite de upload (16 MB) e SQLAlchemy
+│   ├── models.py                     # Modelos relacionais do banco SQLite
+│   ├── routes.py                     # Rotas web (Excel, PDF, Dashboard, API JSON, exclusão, download e erros HTTP)
+│   ├── seed.py                       # Carga inicial e auto-inicialização das tabelas de referência
+│   ├── services.py                   # Regras de negócio, sessão em memória com TTL, parsers (Excel/PDF), dashboard e gerador PDF
 │   ├── static/
-│   │   ├── css/style.css      # Design system, grade blueprint, cards, tabelas e badges
-│   │   ├── images/icon.svg    # Ícone principal da aplicação e favicon
-│   │   └── js/app.js          # Dropzones, filtros rápidos de tabela e feedback de envio
+│   │   ├── css/style.css             # Design system, grade blueprint, cards, tabelas e badges
+│   │   ├── images/
+│   │   │   ├── icon.svg              # Ícone principal da aplicação e favicon
+│   │   │   └── tubo-de-ensaio.png    # Ilustração exibida na página de erro
+│   │   └── js/
+│   │       ├── app.js                # Dropzones, filtros rápidos de tabela e feedback de envio
+│   │       ├── dashboard.js          # Lógica interativa do Dashboard Ambiental e gráficos Chart.js
+│   │       ├── loader-init.js        # Controle inicial/limpeza do overlay de carregamento
+│   │       └── tailwind-config.js    # Configuração do tema e tipografia do Tailwind CSS
 │   └── templates/
-│       ├── base.html          # Layout base com barra de navegação compartilhada e rodapé centralizado
-│       ├── index.html         # Página de upload e leitura de planilhas Excel
-│       ├── importar_pdf.html  # Página dedicada à leitura automática de laudos PDF
-│       ├── dashboard.html     # Dashboard Ambiental com KPIs, filtros e gráficos Chart.js
-│       ├── relatorio.html     # Parecer técnico completo e conformidade ambiental
-│       └── relatorio_pdf.html # Template estruturado para geração do PDF de auditoria
+│       ├── _head_assets.html         # Partial compartilhado de favicon, fontes e Tailwind CSS
+│       ├── _historico_laudos.html    # Partial compartilhado do histórico de campanhas da sessão
+│       ├── _relatorio_macros.html    # Macros Jinja2 de badges e tabelas do parecer técnico
+│       ├── base.html                 # Layout base com barra de navegação compartilhada e rodapé centralizado
+│       ├── index.html                # Página de upload e leitura de planilhas Excel
+│       ├── importar_pdf.html         # Página dedicada à leitura automática de laudos PDF
+│       ├── dashboard.html            # Dashboard Ambiental com KPIs, filtros e gráficos Chart.js
+│       ├── relatorio.html            # Parecer técnico completo e conformidade ambiental
+│       ├── relatorio_pdf.html        # Template estruturado para geração do PDF de auditoria
+│       └── erro.html                 # Página personalizada para erros HTTP com exibição dinâmica do código
 ├── context/
-│   └── DEV-INSTRUCTIONS.md    # Este guia de diretrizes e especificações
+│   └── DEV-INSTRUCTIONS.md           # Este guia de diretrizes e especificações
 ├── instance/
-│   └── monitoramento.db       # Base SQLite local com tabelas de referência legal
-├── init_db.py                 # Seed de pontos de coleta, legislações e 22 limites legais
-├── run.py                     # Ponto de entrada para execução da aplicação Flask
-└── requirements.txt           # Dependências do projeto
+│   └── monitoramento.db              # Base SQLite local com tabelas de referência legal
+├── tests/
+│   └── test_aplicacao.py             # Suíte automatizada de testes unitários e de integração
+├── .gitattributes                    # Normalização de finais de linha (LF/CRLF) e binários
+├── init_db.py                        # Seed de pontos de coleta, legislações e 22 limites legais
+├── run.py                            # Ponto de entrada para execução da aplicação Flask
+└── requirements.txt                  # Dependências do projeto
 ```
 
 ---

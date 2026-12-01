@@ -4,36 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Monitoramento de Efluentes - ETE Evonik{% endblock %}</title>
-    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/icon.svg') }}">
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
-
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'system-ui', 'sans-serif'],
-                        mono: ['JetBrains Mono', 'monospace'],
-                    },
-                    colors: {
-                        evonik: {
-                            DEFAULT: '#971E84',
-                            hover: '#7e186e',
-                            dark: '#601053',
-                            tint: '#fdf5fb',
-                            border: '#f2cbe9',
-                        }
-                    }
-                }
-            }
-        }
-    </script>
-
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='5') }}">
+{% include '_head_assets.html' %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='6') }}">
 </head>
 <body class="flex flex-col min-h-full font-sans text-slate-800 antialiased blueprint-grid selection:bg-[#971E84] selection:text-white overflow-x-hidden">
 
@@ -134,23 +106,7 @@
         <span class="evonik-spinner" aria-hidden="true"></span>
     </div>
 
-    <script>
-        (function () {
-            try {
-                if (sessionStorage.getItem('ete_nav_loading') === '1') {
-                    const el = document.getElementById('page-loader');
-                    if (el) {
-                        el.hidden = false;
-                        el.classList.add('visible');
-                        el.setAttribute('aria-busy', 'true');
-                    }
-                }
-            } catch (_err) {
-                // Ignora bloqueios de sessionStorage em modos de privacidade estritos
-            }
-        })();
-    </script>
-
+    <script src="{{ url_for('static', filename='js/loader-init.js', v='1') }}"></script>
     <script src="{{ url_for('static', filename='js/app.js', v='7') }}"></script>
 </body>
 </html>

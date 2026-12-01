@@ -1,10 +1,5 @@
 # Recria as tabelas de referencia no SQLite local e cadastra as leis e parametros padrao
-from app.seed import (
-    obter_pontos_coleta,
-    obter_legislacoes,
-    obter_limites_legais,
-    garantir_banco_referencia,
-)
+from app.seed import garantir_banco_referencia
 
 
 def inicializar_banco(recriar=True):

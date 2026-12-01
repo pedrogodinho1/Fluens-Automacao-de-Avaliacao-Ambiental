@@ -1,9 +1,9 @@
 from collections import OrderedDict
 import io
-import math
 import re
 import secrets
 import threading
+import time
 from dataclasses import dataclass, field
 from datetime import datetime, date
 from types import SimpleNamespace
@@ -15,18 +15,8 @@ from app.models import (
     LimiteLegal,
     PontoColeta,
     normalizar_texto,
+    sanitizar_float,
 )
-
-
-def sanitizar_float(valor) -> float | None:
-    """Converte o valor para float finito ou retorna None para None, NaN e Inf."""
-    if valor is None or isinstance(valor, bool):
-        return None
-    try:
-        num = float(valor)
-        return num if math.isfinite(num) else None
-    except (TypeError, ValueError):
-        return None
 
 
 _REGEX_LEITURA_NUMERICA = re.compile(
@@ -159,11 +149,25 @@ class LaudoSessao:
 
 _MAX_SESSOES_ATIVAS = 100
 _MAX_LAUDOS_POR_SESSAO = 100
+_TTL_SESSAO_SEGUNDOS = 6 * 3600
 _MAX_LINHAS_EXCEL = 50_000
 _MAX_PDF_PAGINAS = 100
 _MAX_PDF_TEXTO_CHARS = 2_000_000
 _SESSOES_LOCK = threading.RLock()
 _SESSOES_LAUDOS: OrderedDict[str, OrderedDict[str, LaudoSessao]] = OrderedDict()
+_SESSOES_ULTIMO_ACESSO: dict[str, float] = {}
+
+
+def _expurgar_sessoes_expiradas(agora: float | None = None) -> None:
+    """Remove sessoes inativas cujo TTL expirou para liberar memoria antes de eviccao LRU."""
+    instante = time.monotonic() if agora is None else agora
+    expiradas = [
+        sid for sid, ts in _SESSOES_ULTIMO_ACESSO.items()
+        if (instante - ts) > _TTL_SESSAO_SEGUNDOS
+    ]
+    for sid in expiradas:
+        _SESSOES_LAUDOS.pop(sid, None)
+        _SESSOES_ULTIMO_ACESSO.pop(sid, None)
 
 
 def _obter_id_sessao(criar: bool = True) -> str | None:
@@ -180,7 +184,9 @@ def _obter_id_sessao(criar: bool = True) -> str | None:
 
 
 def _obter_armazenamento_sessao(criar: bool = False) -> OrderedDict[str, LaudoSessao] | None:
-    """Retorna o mapa de laudos isolado da sessao atual com limite de memoria (LRU)."""
+    """Retorna o mapa de laudos isolado da sessao atual com expiracao por TTL e limite LRU."""
+    agora = time.monotonic()
+    _expurgar_sessoes_expiradas(agora)
     sid = _obter_id_sessao(criar=criar)
     if not sid:
         return None
@@ -190,10 +196,13 @@ def _obter_armazenamento_sessao(criar: bool = False) -> OrderedDict[str, LaudoSe
             return None
         store = OrderedDict()
         _SESSOES_LAUDOS[sid] = store
+        _SESSOES_ULTIMO_ACESSO[sid] = agora
         while len(_SESSOES_LAUDOS) > _MAX_SESSOES_ATIVAS:
-            _SESSOES_LAUDOS.popitem(last=False)
+            sid_removido, _ = _SESSOES_LAUDOS.popitem(last=False)
+            _SESSOES_ULTIMO_ACESSO.pop(sid_removido, None)
     else:
         _SESSOES_LAUDOS.move_to_end(sid)
+        _SESSOES_ULTIMO_ACESSO[sid] = agora
     return store
 
 
@@ -527,7 +536,7 @@ def calcular_eficiencias_campanha(
             ef_obj = EficienciaSessao(
                 codigo_laudo=codigo_laudo,
                 data_referencia=data_ref,
-                parametro=regra_param.parametro if regra_param else nome_param,
+                parametro=regra_param.parametro,
                 unidade=unidade,
                 entrada_p1=v1,
                 saida_p2=v2,
@@ -903,6 +912,28 @@ def _mapear_primeira_medicao(medicoes: list) -> dict:
     return mapa
 
 
+def _calcular_impactos_rio_medicoes(medicoes: list, mapa_regras: dict = None) -> list:
+    """Monta o comparativo de qualidade do Rio Piracicaba (P3 vs P4) a partir das medicoes de um laudo."""
+    mapa = mapa_regras if mapa_regras is not None else LimiteLegal.montar_mapa_busca()
+    p2_map = _mapear_primeira_medicao([m for m in medicoes if m.ponto_coleta == 'P2'])
+    p3_map = _mapear_primeira_medicao([m for m in medicoes if m.ponto_coleta == 'P3'])
+    p4_map = _mapear_primeira_medicao([m for m in medicoes if m.ponto_coleta == 'P4'])
+
+    impactos = []
+    for param_nome in sorted(set(p3_map.keys()).intersection(set(p4_map.keys()))):
+        m3 = p3_map[param_nome]
+        m4 = p4_map[param_nome]
+        v3 = sanitizar_float(m3.valor_medido)
+        v4 = sanitizar_float(m4.valor_medido)
+        if v3 is None or v4 is None:
+            continue
+        v2 = sanitizar_float(p2_map[param_nome].valor_medido) if param_nome in p2_map else None
+        regra = LimiteLegal.buscar_por_nome(param_nome, mapa_busca=mapa)
+        unidade = m4.unidade or m3.unidade or (regra.unidade if regra else 'mg/L')
+        impactos.append(classificar_impacto_rio(regra, param_nome, v3, v4, unidade, v2=v2))
+    return impactos
+
+
 def obter_contexto_relatorio(codigo_laudo: str) -> dict:
     """
     Recupera os dados completos de uma campanha carregada na sessao atual.
@@ -914,29 +945,8 @@ def obter_contexto_relatorio(codigo_laudo: str) -> dict:
     if not laudo:
         abort(404)
     medicoes_p2 = [m for m in laudo.medicoes if m.ponto_coleta == 'P2']
-    medicoes_p3 = [m for m in laudo.medicoes if m.ponto_coleta == 'P3']
-    medicoes_p4 = [m for m in laudo.medicoes if m.ponto_coleta == 'P4']
     alertas = [m for m in laudo.medicoes if m.status_conformidade == 'Não Conforme']
-
-    # Monta o comparativo de qualidade do Rio Piracicaba (P3 vs P4)
-    mapa_regras = LimiteLegal.montar_mapa_busca()
-    impactos_rio = []
-    p3_map = _mapear_primeira_medicao(medicoes_p3)
-    p4_map = _mapear_primeira_medicao(medicoes_p4)
-    p2_map = _mapear_primeira_medicao(medicoes_p2)
-
-    for param_nome in sorted(set(p3_map.keys()).intersection(set(p4_map.keys()))):
-        m3 = p3_map[param_nome]
-        m4 = p4_map[param_nome]
-        v3 = sanitizar_float(m3.valor_medido)
-        v4 = sanitizar_float(m4.valor_medido)
-        if v3 is None or v4 is None:
-            continue
-        v2 = sanitizar_float(p2_map[param_nome].valor_medido) if param_nome in p2_map else None
-
-        regra = LimiteLegal.buscar_por_nome(param_nome, mapa_busca=mapa_regras)
-        unidade = m4.unidade or m3.unidade or (regra.unidade if regra else 'mg/L')
-        impactos_rio.append(classificar_impacto_rio(regra, param_nome, v3, v4, unidade, v2=v2))
+    impactos_rio = _calcular_impactos_rio_medicoes(laudo.medicoes)
 
     return {
         'laudo': laudo,
@@ -1050,13 +1060,8 @@ def _padronizar_unidade_pdf(unid: str) -> str:
     return mapa_u.get(u_low, (unid or '').strip())
 
 
-def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict:
-    """
-    Extrai metadados e resultados analiticos (P1 a P4) de arquivos PDF via pypdf.
-    Identifica automaticamente tanto o laudo laboratorial original (modelo Hackathon)
-    quanto relatorios tecnicos exportados pelo proprio sistema, recalculando
-    eficiencias da ETE, nao conformidades em P2 e impactos no Rio Piracicaba.
-    """
+def _extrair_texto_pdf(origem_pdf) -> tuple[str, list[str]]:
+    """Abre o PDF via pypdf com protecoes contra senha, corrupcao e excesso de paginas/texto."""
     try:
         reader = pypdf.PdfReader(origem_pdf)
     except (pypdf.errors.PdfReadError, KeyError, ValueError, TypeError, RecursionError, OverflowError) as exc:
@@ -1081,9 +1086,9 @@ def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict
 
     textos_paginas = []
     total_chars = 0
-    for p in reader.pages:
+    for pagina in reader.pages:
         try:
-            txt = p.extract_text() or ""
+            txt = pagina.extract_text() or ""
         except pypdf.errors.FileNotDecryptedError:
             raise ValueError("O arquivo PDF está protegido por senha. Envie uma versão desbloqueada do laudo.")
         except (pypdf.errors.PdfReadError, KeyError, ValueError, TypeError, RecursionError, OverflowError) as exc:
@@ -1110,11 +1115,11 @@ def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict
             "O PDF enviado não possui texto legível (possivelmente é um arquivo escaneado ou imagem). "
             "Envie um laudo em PDF com texto selecionável."
         )
+    return texto_completo, textos_paginas
 
-    texto_efluentes, texto_rio = separar_secoes_pdf(texto_completo, textos_paginas)
-    converter_valor = converter_numero_br
 
-    todos_limites = LimiteLegal.query.all()
+def _montar_casador_parametros(todos_limites: list):
+    """Cria uma funcao de casamento por termo exato (nome, sinonimo ou simbolo) evitando colisao com 'u.pH'."""
     limites_ordenados = sorted(todos_limites, key=lambda l: len(l.parametro), reverse=True)
     sinonimos_ordenados = []
     for regra in limites_ordenados:
@@ -1128,7 +1133,6 @@ def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict
     def _contem_termo(termo_norm: str, texto_norm: str) -> bool:
         if not termo_norm or not texto_norm:
             return False
-        # Evita falsos positivos como 'u.ph' casando com o parametro 'ph'
         return bool(re.search(r'(?<![a-z0-9.])' + re.escape(termo_norm) + r'(?![a-z0-9])', texto_norm))
 
     def casar_limite_legal(texto_linha):
@@ -1147,496 +1151,454 @@ def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict
                     return regra
         return None
 
+    return casar_limite_legal
+
+
+def _criar_registro_medicao(
+    codigo_laudo: str,
+    data_coleta: date,
+    ponto_coleta: str,
+    regra,
+    nome_param: str,
+    valor_medido: float | None,
+    valor_texto: str | None,
+    unidade: str,
+    avaliacao: dict | None = None,
+) -> dict:
+    """Constroi um dicionario padronizado de medicao extraida de PDF."""
+    av = avaliacao or {}
+    return {
+        'codigo_laudo': codigo_laudo,
+        'data_coleta': data_coleta,
+        'ponto_coleta': ponto_coleta,
+        'parametro_id': regra.id if regra else None,
+        'parametro': nome_param,
+        'valor_medido': valor_medido,
+        'valor_texto': valor_texto,
+        'unidade': unidade,
+        'status_conformidade': av.get('status_conformidade', 'Informativo'),
+        'em_conformidade': av.get('em_conformidade'),
+        'norma_violada': av.get('norma_violada'),
+        'alerta': av.get('alerta'),
+        'norma_mais_restritiva': regra.norma_mais_restritiva if regra else None,
+    }
+
+
+def _parsear_data_pdf(data_str: str) -> date:
+    """Converte string de data extraida de cabecalho PDF com fallback seguro para a data atual."""
+    if data_str and not any(ph in data_str.upper() for ph in ['DD/', 'AAAA', 'MM/']):
+        for fmt in ('%d/%m/%Y', '%Y-%m-%d', '%d-%m-%Y'):
+            try:
+                return datetime.strptime(data_str, fmt).date()
+            except ValueError:
+                pass
+    return date.today()
+
+
+_QUEBRAS_PARAMETROS_PDF = (
+    (r'DBO\s*\n\s*5,20', 'DBO5,20'),
+    (r'Materiais\s*\n\s*Sediment[áa]veis', 'Materiais Sedimentáveis'),
+    (r'S[óo]lidos\s*\n\s*Suspensos\s*\n?\s*Totais', 'Sólidos Suspensos Totais'),
+    (r'S[óo]lidos Suspensos\s*\n\s*Totais', 'Sólidos Suspensos Totais'),
+    (r'[ÓO]leos\s*\n\s*e\s*Graxas(?:\s*\n?\s*\(Minerais\))?', 'Óleos e Graxas (Minerais)'),
+    (r'[ÓO]leos e Graxas\s*\n\s*\(Minerais\)', 'Óleos e Graxas (Minerais)'),
+    (r'Nitrog[êe]nio\s*\n\s*Amoniacal(?:\s*\n?\s*Total)?', 'Nitrogênio Amoniacal Total'),
+    (r'Nitrog[êe]nio Amoniacal\s*\n\s*Total', 'Nitrogênio Amoniacal Total'),
+    (r'Ferro Dissolvido\s*\n\s*\(Fe\)', 'Ferro Dissolvido (Fe)'),
+    (r'Mangan[êe]s Dissolvido\s*\n\s*\(Mn\)', 'Manganês Dissolvido (Mn)'),
+    (r'Cobre Dissolvido\s*\n\s*\(Cu\)', 'Cobre Dissolvido (Cu)'),
+    (r'Zinco Total\s*\n\s*\(Zn\)', 'Zinco Total (Zn)'),
+    (r'Cromo\s*\n\s*Hexavalente(?:\s*\n?\s*\(Cr\s*6\+\s*\))?', 'Cromo Hexavalente (Cr6+)'),
+    (r'Cromo Hexavalente\s*\n\s*\(Cr\s*6\+\s*\)', 'Cromo Hexavalente (Cr6+)'),
+    (r'Chumbo Total\s*\n\s*\(Pb\)', 'Chumbo Total (Pb)'),
+    (r'N[íi]quel Total\s*\n\s*\(Ni\)', 'Níquel Total (Ni)'),
+    (r'Fluoreto Total\s*\n\s*\(F-\)', 'Fluoreto Total (F-)'),
+    (r'Fen[óo]is\s*\n\s*Totais', 'Fenóis Totais'),
+    (r'Cianeto Total\s*\n\s*\(CN-\)', 'Cianeto Total (CN-)'),
+    (r'Merc[úu]rio Total\s*\n\s*\(Hg\)', 'Mercúrio Total (Hg)'),
+    (r'Oxig[êe]nio\s*\n\s*Dissolvido(?:\s*\n?\s*\(OD\))?', 'Oxigênio Dissolvido (OD)'),
+    (r'Oxig[êe]nio Dissolvido\s*\n\s*\(OD\)', 'Oxigênio Dissolvido (OD)'),
+    (r'F[óo]sforo\s*\n\s*Total', 'Fósforo Total'),
+)
+
+
+def _parsear_pdf_sistema(texto_completo: str, casar_limite_legal) -> tuple[dict, list, list, list]:
+    """Interpreta PDFs gerados pelo proprio sistema (relatorio_pdf.html) preservando P1 a P4."""
+    prox_rotulo_sys = (
+        r'(?=\s+(?:Código do Laudo|Mês Referência|Data da Coleta|Laboratório|Unidade|Corpo Receptor)\s*:|\r?\n|$)'
+    )
+
+    def buscar_linha_seguinte(rotulo, default=""):
+        m = re.search(rf'{rotulo}:[ \t]*([^\n]+?){prox_rotulo_sys}', texto_completo)
+        if not m:
+            m = re.search(rf'{rotulo}:\s*\r?\n\s*([^\n]+?){prox_rotulo_sys}', texto_completo)
+        if not m:
+            return default
+        val = m.group(1).strip()
+        if not val or val.endswith(':'):
+            return default
+        return val
+
+    codigo_campanha = sanitizar_codigo_laudo(buscar_linha_seguinte('Código do Laudo', 'LAUDO-PDF'), fallback='LAUDO-PDF')
+    mes_referencia = buscar_linha_seguinte('Mês Referência', date.today().strftime('%Y-%m'))[:32]
+    data_coleta = _parsear_data_pdf(buscar_linha_seguinte('Data da Coleta', ''))
+    meta = {
+        'codigo_laudo': codigo_campanha,
+        'mes_referencia': mes_referencia,
+        'data_coleta': data_coleta,
+        'laboratorio': buscar_linha_seguinte('Laboratório', 'Laboratório Acreditado')[:150],
+        'unidade_monitorada': buscar_linha_seguinte('Unidade', 'ETE Industrial')[:150],
+        'corpo_receptor': buscar_linha_seguinte('Corpo Receptor', 'Rio Piracicaba (Classe 2)')[:150],
+    }
+
+    linhas_sys = [l.strip() for l in texto_completo.splitlines() if l.strip()]
+    regex_val_unid = re.compile(r'^([<>]?\s*[+-]?\d+(?:[.,]\d+)*(?:e[+-]?\d+)?)\s+(mg/L|u\.?pH|°C|mL/L|UNT|%)$', re.IGNORECASE)
+    regex_unid_pura = re.compile(r'^(mg/L|u\.?pH|°C|mL/L|UNT|%)$', re.IGNORECASE)
+    regex_val_puro = re.compile(r'^[<>]?\s*[+-]?\d+(?:[.,]\d+)*(?:e[+-]?\d+)?$', re.IGNORECASE)
+
+    cabecalhos_sys = {
+        'Parâmetro', 'Entrada P1 (Bruto)', 'Saída P2 (Tratado)', 'Eficiência (%)',
+        'Avaliação', 'Montante (P3)', 'Jusante (P4)', 'Variação', 'Limite Classe 2',
+        'Diagnóstico', 'Parâmetro Químico / Físico', 'Resultado Medido', 'Unidade',
+        'Situação Legal'
+    }
+    status_sys = {'conforme', 'nao conforme', 'informativo', 'sem dados', 'normal', 'atencao', 'impacto', 'operacional'}
+
+    def _eh_linha_ruido_sys(txt_linha: str) -> bool:
+        norm_l = normalizar_texto(txt_linha)
+        return (
+            txt_linha in cabecalhos_sys
+            or norm_l in status_sys
+            or txt_linha.startswith((
+                'Aviso:', '- Aviso:', '• Aviso:', '(+', '(-', '(novo aporte)',
+                '<=', '>=', 'Não tabelado',
+            ))
+            or norm_l.startswith(('conforme (', 'nao conforme ('))
+            or bool(re.match(r'^[+-]?\d+(?:[.,]\d+)?%$', txt_linha))
+            or bool(re.match(r'^[+-]\d+(?:[.,]\d+)?(?:\s*\(|$)', txt_linha))
+        )
+
+    def _resolver_rotulo_sys(indice_atual: int, ultima_pos_consumida: int) -> str:
+        partes = []
+        k = indice_atual
+        while k >= ultima_pos_consumida and len(partes) < 2:
+            cand = linhas_sys[k]
+            if _eh_linha_ruido_sys(cand) or regex_val_unid.match(cand) or regex_unid_pura.match(cand):
+                break
+            partes.append(cand)
+            if casar_limite_legal(' '.join(reversed(partes))) is not None:
+                break
+            k -= 1
+        return ' '.join(reversed(partes)).strip() if partes else linhas_sys[indice_atual]
+
     medicoes_extraidas = []
     alertas_nao_conformidade = []
-    impactos_rio = []
+    pares_rio_sys = []
+    secao_atual = None
+    em_aviso = False
+    ultima_consumida = 0
+    i = 0
 
-    # Detecta se o PDF enviado e um Relatorio Tecnico exportado pelo proprio sistema (independente de quebras de linha)
-    texto_compacto = re.sub(r'\s+', ' ', texto_completo)
-    eh_relatorio_sistema = "RELATÓRIO TÉCNICO DE CONFORMIDADE AMBIENTAL" in texto_compacto
-
-    if eh_relatorio_sistema:
-        prox_rotulo_sys = (
-            r'(?=\s+(?:Código do Laudo|Mês Referência|Data da Coleta|Laboratório|Unidade|Corpo Receptor)\s*:|\r?\n|$)'
-        )
-
-        def buscar_linha_seguinte(rotulo, default=""):
-            m = re.search(rf'{rotulo}:[ \t]*([^\n]+?){prox_rotulo_sys}', texto_completo)
-            if not m:
-                m = re.search(rf'{rotulo}:\s*\r?\n\s*([^\n]+?){prox_rotulo_sys}', texto_completo)
-            if not m:
-                return default
-            val = m.group(1).strip()
-            if not val or val.endswith(':'):
-                return default
-            return val
-
-        codigo_campanha = sanitizar_codigo_laudo(buscar_linha_seguinte('Código do Laudo', 'LAUDO-PDF'), fallback='LAUDO-PDF')
-        mes_referencia = buscar_linha_seguinte('Mês Referência', date.today().strftime('%Y-%m'))[:32]
-        data_coleta_str = buscar_linha_seguinte('Data da Coleta', '')
-        laboratorio = buscar_linha_seguinte('Laboratório', 'Laboratório Acreditado')[:150]
-        unidade_monitorada = buscar_linha_seguinte('Unidade', 'ETE Industrial')[:150]
-        corpo_receptor = buscar_linha_seguinte('Corpo Receptor', 'Rio Piracicaba (Classe 2)')[:150]
-
-        data_coleta = date.today()
-        if data_coleta_str:
-            for fmt in ('%d/%m/%Y', '%Y-%m-%d', '%d-%m-%Y'):
-                try:
-                    data_coleta = datetime.strptime(data_coleta_str, fmt).date()
-                    break
-                except ValueError:
-                    pass
-
-        linhas_sys = [l.strip() for l in texto_completo.splitlines() if l.strip()]
-        secao_atual = None
-        i = 0
-        regex_val_unid = re.compile(r'^([<>]?\s*[+-]?\d+(?:[.,]\d+)*(?:e[+-]?\d+)?)\s+(mg/L|u\.?pH|°C|mL/L|UNT|%)$', re.IGNORECASE)
-        regex_unid_pura = re.compile(r'^(mg/L|u\.?pH|°C|mL/L|UNT|%)$', re.IGNORECASE)
-        regex_val_puro = re.compile(r'^[<>]?\s*[+-]?\d+(?:[.,]\d+)*(?:e[+-]?\d+)?$', re.IGNORECASE)
-        pares_rio_sys = []
-
-        cabecalhos_sys = {
-            'Parâmetro', 'Entrada P1 (Bruto)', 'Saída P2 (Tratado)', 'Eficiência (%)',
-            'Avaliação', 'Montante (P3)', 'Jusante (P4)', 'Variação', 'Limite Classe 2',
-            'Diagnóstico', 'Parâmetro Químico / Físico', 'Resultado Medido', 'Unidade',
-            'Situação Legal'
-        }
-        status_sys = {'conforme', 'nao conforme', 'informativo', 'sem dados', 'normal', 'atencao', 'impacto', 'operacional'}
-
-        def _eh_linha_ruido_sys(txt_linha: str) -> bool:
-            norm_l = normalizar_texto(txt_linha)
-            return (
-                txt_linha in cabecalhos_sys
-                or norm_l in status_sys
-                or txt_linha.startswith((
-                    'Aviso:', '- Aviso:', '• Aviso:', 'a contribuição',
-                    '(+', '(-', '(novo aporte)', '<=', '>=',
-                    'Variação', 'Concentração', 'Valor em Jusante', 'Elevação', 'Aporte', 'Não tabelado',
-                ))
-                or norm_l.startswith(('conforme (', 'nao conforme ('))
-                or bool(re.match(r'^[+-]?\d+(?:[.,]\d+)?%$', txt_linha))
-                or bool(re.match(r'^[+-]\d+(?:[.,]\d+)?(?:\s*\(|$)', txt_linha))
-            )
-
-        def _resolver_rotulo_sys(indice_atual: int, ultima_pos_consumida: int) -> str:
-            partes = []
-            k = indice_atual
-            while k >= ultima_pos_consumida and len(partes) < 2:
-                cand = linhas_sys[k]
-                if _eh_linha_ruido_sys(cand) or regex_val_unid.match(cand) or regex_unid_pura.match(cand):
-                    break
-                partes.append(cand)
-                if casar_limite_legal(' '.join(reversed(partes))) is not None:
-                    break
-                k -= 1
-            return ' '.join(reversed(partes)).strip() if partes else linhas_sys[indice_atual]
-
-        ultima_consumida = 0
-        while i < len(linhas_sys):
-            linha = linhas_sys[i]
-            if linha.startswith('1. Eficiência de Tratamento'):
-                secao_atual = 'eficiencia'
-                i += 1
-                ultima_consumida = i
-                continue
-            elif linha.startswith('2. Avaliação do Corpo Receptor'):
-                secao_atual = 'rio'
-                i += 1
-                ultima_consumida = i
-                continue
-            elif linha.startswith('3. Resultados Analíticos'):
-                secao_atual = 'p2'
-                i += 1
-                ultima_consumida = i
-                continue
-            elif linha.startswith('Legislações aplicadas:') or linha.startswith('Documento gerado'):
-                secao_atual = None
-                i += 1
-                ultima_consumida = i
-                continue
-
-            if _eh_linha_ruido_sys(linha):
-                i += 1
-                ultima_consumida = i
-                continue
-
-            if secao_atual == 'eficiencia' and i + 2 < len(linhas_sys):
-                m1 = regex_val_unid.match(linhas_sys[i + 1])
-                m2 = regex_val_unid.match(linhas_sys[i + 2])
-                if m1 and m2:
-                    rotulo = _resolver_rotulo_sys(i, ultima_consumida)
-                    regra = casar_limite_legal(rotulo)
-                    nome_param = regra.parametro if regra else rotulo
-                    v1_num, v1_txt = converter_valor(m1.group(1))
-                    unidade = _padronizar_unidade_pdf(m1.group(2))
-                    medicoes_extraidas.append({
-                        'codigo_laudo': codigo_campanha,
-                        'data_coleta': data_coleta,
-                        'ponto_coleta': 'P1',
-                        'parametro_id': regra.id if regra else None,
-                        'parametro': nome_param,
-                        'valor_medido': v1_num,
-                        'valor_texto': v1_txt,
-                        'unidade': unidade,
-                        'status_conformidade': 'Informativo',
-                        'em_conformidade': None,
-                        'norma_violada': None,
-                        'alerta': None
-                    })
-                    i += 3
-                    ultima_consumida = i
-                    continue
-
-            elif secao_atual == 'rio' and i + 2 < len(linhas_sys):
-                m3 = regex_val_unid.match(linhas_sys[i + 1])
-                m4 = regex_val_unid.match(linhas_sys[i + 2])
-                if m3 and m4:
-                    rotulo = _resolver_rotulo_sys(i, ultima_consumida)
-                    regra = casar_limite_legal(rotulo)
-                    nome_param = regra.parametro if regra else rotulo
-                    v3_num, v3_txt = converter_valor(m3.group(1))
-                    v4_num, v4_txt = converter_valor(m4.group(1))
-                    unidade = _padronizar_unidade_pdf(m4.group(2) or m3.group(2))
-
-                    medicoes_extraidas.append({
-                        'codigo_laudo': codigo_campanha,
-                        'data_coleta': data_coleta,
-                        'ponto_coleta': 'P3',
-                        'parametro_id': regra.id if regra else None,
-                        'parametro': nome_param,
-                        'valor_medido': v3_num,
-                        'valor_texto': v3_txt,
-                        'unidade': unidade,
-                        'status_conformidade': 'Informativo',
-                        'em_conformidade': None,
-                        'norma_violada': None,
-                        'alerta': None
-                    })
-                    medicoes_extraidas.append({
-                        'codigo_laudo': codigo_campanha,
-                        'data_coleta': data_coleta,
-                        'ponto_coleta': 'P4',
-                        'parametro_id': regra.id if regra else None,
-                        'parametro': nome_param,
-                        'valor_medido': v4_num,
-                        'valor_texto': v4_txt,
-                        'unidade': unidade,
-                        'status_conformidade': 'Informativo',
-                        'em_conformidade': None,
-                        'norma_violada': None,
-                        'alerta': None
-                    })
-
-                    if v3_num is not None and v4_num is not None:
-                        pares_rio_sys.append((regra, nome_param, v3_num, v4_num, unidade))
-                    i += 3
-                    ultima_consumida = i
-                    continue
-
-            elif secao_atual == 'p2' and i + 2 < len(linhas_sys):
-                val_cand = linhas_sys[i + 1]
-                unid_cand = linhas_sys[i + 2]
-                eh_valor_valido = (
-                    bool(regex_val_puro.match(val_cand))
-                    or normalizar_texto(val_cand) in ('sem dados', 'nd', 'ausente', 'nao detectado', 'n/a', '-')
-                    or bool(regex_unid_pura.match(unid_cand))
-                )
-                if eh_valor_valido and not _eh_linha_ruido_sys(val_cand) and (
-                    bool(regex_unid_pura.match(unid_cand)) or bool(regex_val_puro.match(val_cand)) or normalizar_texto(val_cand) == 'sem dados'
-                ):
-                    rotulo = _resolver_rotulo_sys(i, ultima_consumida)
-                    regra = casar_limite_legal(rotulo)
-                    nome_param = regra.parametro if regra else rotulo
-                    unid_eh_status = normalizar_texto(unid_cand) in status_sys
-                    unidade_std = (regra.unidade if regra else '') if unid_eh_status else _padronizar_unidade_pdf(unid_cand)
-                    v2_num, v2_txt = converter_valor(val_cand)
-
-                    status_p2 = "Informativo"
-                    em_conf_p2 = None
-                    norma_violada = None
-                    alerta_p2 = None
-
-                    if regra:
-                        avaliacao = regra.avaliar_p2(v2_num)
-                        status_p2 = avaliacao['status_conformidade']
-                        em_conf_p2 = avaliacao['em_conformidade']
-                        norma_violada = avaliacao['norma_violada']
-                        alerta_p2 = avaliacao['alerta']
-
-                        if status_p2 == "Não Conforme":
-                            alertas_nao_conformidade.append({
-                                'mes': mes_referencia,
-                                'ponto': 'P2',
-                                'parametro': nome_param,
-                                'valor': v2_num,
-                                'unidade': unidade_std,
-                                'norma_violada': norma_violada,
-                                'mensagem': alerta_p2
-                            })
-
-                    medicoes_extraidas.append({
-                        'codigo_laudo': codigo_campanha,
-                        'data_coleta': data_coleta,
-                        'ponto_coleta': 'P2',
-                        'parametro_id': regra.id if regra else None,
-                        'parametro': nome_param,
-                        'valor_medido': v2_num,
-                        'valor_texto': v2_txt,
-                        'unidade': unidade_std,
-                        'status_conformidade': status_p2,
-                        'em_conformidade': em_conf_p2,
-                        'norma_violada': norma_violada,
-                        'alerta': alerta_p2
-                    })
-                    i += 3 if unid_eh_status else 4
-                    ultima_consumida = i
-                    continue
-
+    while i < len(linhas_sys):
+        linha = linhas_sys[i]
+        if linha.startswith('1. Eficiência de Tratamento'):
+            secao_atual, em_aviso = 'eficiencia', False
             i += 1
+            ultima_consumida = i
+            continue
+        if linha.startswith('2. Avaliação do Corpo Receptor'):
+            secao_atual, em_aviso = 'rio', False
+            i += 1
+            ultima_consumida = i
+            continue
+        if linha.startswith('3. Resultados Analíticos'):
+            secao_atual, em_aviso = 'p2', False
+            i += 1
+            ultima_consumida = i
+            continue
+        if linha.startswith('Legislações aplicadas:') or linha.startswith('Documento gerado'):
+            secao_atual, em_aviso = None, False
+            i += 1
+            ultima_consumida = i
+            continue
 
-        # Classifica impactos do rio apos ler P2 para incluir a concentracao tratada (P2) nos alertas de atencao
-        p2_valores_sys = {}
-        for m in medicoes_extraidas:
-            if m['ponto_coleta'] == 'P2':
-                p2_valores_sys.setdefault(m['parametro'], m['valor_medido'])
-        for regra, nome_param, v3_num, v4_num, unidade in pares_rio_sys:
-            item_impacto = classificar_impacto_rio(
-                regra, nome_param, v3_num, v4_num, unidade, v2=p2_valores_sys.get(nome_param)
+        # Controla linhas quebradas de avisos no rio (independente da palavra inicial da continuacao)
+        if linha.startswith(('Aviso:', '- Aviso:', '• Aviso:')):
+            em_aviso = True
+            i += 1
+            ultima_consumida = i
+            continue
+
+        if em_aviso:
+            eh_inicio_linha_rio = (
+                secao_atual == 'rio'
+                and i + 2 < len(linhas_sys)
+                and bool(regex_val_unid.match(linhas_sys[i + 1]))
+                and bool(regex_val_unid.match(linhas_sys[i + 2]))
             )
-            item_impacto['mes'] = mes_referencia
-            impactos_rio.append(item_impacto)
-    else:
-        def buscar_campo(padrao, default=""):
-            m = re.search(padrao, texto_completo)
-            if m:
-                val = m.group(1).strip()
-                val = re.sub(r'^\[|\]$', '', val).strip(' :')
-                return val or default
-            return default
-
-        prox_campo = r'(?=\s+(?:Código do Laudo|Data da Coleta|Unidade Monitorada|Campanha\s*/\s*Mês|Corpo Receptor|Laboratório)\b|\r?\n|$)'
-        codigo_laudo_bruto = buscar_campo(rf'Código do Laudo\s*:?\s*\[?(.*?)\]?{prox_campo}', 'LAUDO-PDF')
-        data_coleta_str = buscar_campo(rf'Data da Coleta\s*:?\s*\[?(.*?)\]?{prox_campo}', '')
-        unidade_monitorada = buscar_campo(rf'Unidade Monitorada\s*:?\s*\[?(.*?)\]?{prox_campo}', 'ETE Industrial')
-        campanha_mes_str = buscar_campo(rf'Campanha\s*/\s*Mês\s*:?\s*\[?(.*?)\]?{prox_campo}', '')
-        corpo_receptor = buscar_campo(rf'Corpo Receptor\s*:?\s*\[?(.*?)\]?{prox_campo}', 'Rio Piracicaba (Classe 2)')
-        laboratorio = buscar_campo(rf'Laboratório\s*:?\s*\[?(.*?)\]?{prox_campo}', 'Laboratório Acreditado')
-
-        data_coleta = date.today()
-        if data_coleta_str and not any(ph in data_coleta_str.upper() for ph in ['DD/', 'AAAA', 'MM/']):
-            for fmt in ('%d/%m/%Y', '%Y-%m-%d', '%d-%m-%Y'):
-                try:
-                    data_coleta = datetime.strptime(data_coleta_str, fmt).date()
-                    break
-                except ValueError:
-                    pass
-
-        mes_referencia = data_coleta.strftime('%Y-%m')
-        if campanha_mes_str and not any(ph in campanha_mes_str.upper() for ph in ['MM/', 'AAAA']):
-            m_mes = re.search(r'(\d{2})[/-](\d{4})', campanha_mes_str)
-            if m_mes and 1 <= int(m_mes.group(1)) <= 12:
-                mes_referencia = f"{m_mes.group(2)}-{m_mes.group(1)}"
+            eh_rotulo_quebrado_rio = (
+                secao_atual == 'rio'
+                and i + 3 < len(linhas_sys)
+                and bool(regex_val_unid.match(linhas_sys[i + 2]))
+                and bool(regex_val_unid.match(linhas_sys[i + 3]))
+                and casar_limite_legal(f"{linha} {linhas_sys[i + 1]}") is not None
+            )
+            if eh_inicio_linha_rio or eh_rotulo_quebrado_rio:
+                em_aviso = False
             else:
-                m_iso_mes = re.match(r'^(\d{4})[-/](\d{2})$', campanha_mes_str)
-                if m_iso_mes and 1 <= int(m_iso_mes.group(2)) <= 12:
-                    mes_referencia = f"{m_iso_mes.group(1)}-{m_iso_mes.group(2)}"
-
-        eh_placeholder_codigo = (
-            not codigo_laudo_bruto
-            or bool(re.search(r'\b(ANO|XXXX|NNNN|MODELO)\b', codigo_laudo_bruto, re.IGNORECASE))
-            or codigo_laudo_bruto.upper() in ('LAUDO-ANO-001', 'LAUDO-001', 'LAUDO-PDF')
-        )
-        if eh_placeholder_codigo:
-            codigo_campanha = sanitizar_codigo_laudo(f"CAMP-{mes_referencia}", fallback="CAMP-PDF")
-        else:
-            codigo_campanha = sanitizar_codigo_laudo(codigo_laudo_bruto, fallback=f"CAMP-{mes_referencia}")
-
-        quebras_comuns = [
-            (r'DBO\s*\n\s*5,20', 'DBO5,20'),
-            (r'Materiais\s*\n\s*Sediment[áa]veis', 'Materiais Sedimentáveis'),
-            (r'S[óo]lidos\s*\n\s*Suspensos\s*\n?\s*Totais', 'Sólidos Suspensos Totais'),
-            (r'S[óo]lidos Suspensos\s*\n\s*Totais', 'Sólidos Suspensos Totais'),
-            (r'[ÓO]leos\s*\n\s*e\s*Graxas(?:\s*\n?\s*\(Minerais\))?', 'Óleos e Graxas (Minerais)'),
-            (r'[ÓO]leos e Graxas\s*\n\s*\(Minerais\)', 'Óleos e Graxas (Minerais)'),
-            (r'Nitrog[êe]nio\s*\n\s*Amoniacal(?:\s*\n?\s*Total)?', 'Nitrogênio Amoniacal Total'),
-            (r'Nitrog[êe]nio Amoniacal\s*\n\s*Total', 'Nitrogênio Amoniacal Total'),
-            (r'Ferro Dissolvido\s*\n\s*\(Fe\)', 'Ferro Dissolvido (Fe)'),
-            (r'Mangan[êe]s Dissolvido\s*\n\s*\(Mn\)', 'Manganês Dissolvido (Mn)'),
-            (r'Cobre Dissolvido\s*\n\s*\(Cu\)', 'Cobre Dissolvido (Cu)'),
-            (r'Zinco Total\s*\n\s*\(Zn\)', 'Zinco Total (Zn)'),
-            (r'Cromo\s*\n\s*Hexavalente(?:\s*\n?\s*\(Cr\s*6\+\s*\))?', 'Cromo Hexavalente (Cr6+)'),
-            (r'Cromo Hexavalente\s*\n\s*\(Cr\s*6\+\s*\)', 'Cromo Hexavalente (Cr6+)'),
-            (r'Chumbo Total\s*\n\s*\(Pb\)', 'Chumbo Total (Pb)'),
-            (r'N[íi]quel Total\s*\n\s*\(Ni\)', 'Níquel Total (Ni)'),
-            (r'Fluoreto Total\s*\n\s*\(F-\)', 'Fluoreto Total (F-)'),
-            (r'Fen[óo]is\s*\n\s*Totais', 'Fenóis Totais'),
-            (r'Cianeto Total\s*\n\s*\(CN-\)', 'Cianeto Total (CN-)'),
-            (r'Merc[úu]rio Total\s*\n\s*\(Hg\)', 'Mercúrio Total (Hg)'),
-            (r'Oxig[êe]nio\s*\n\s*Dissolvido(?:\s*\n?\s*\(OD\))?', 'Oxigênio Dissolvido (OD)'),
-            (r'Oxig[êe]nio Dissolvido\s*\n\s*\(OD\)', 'Oxigênio Dissolvido (OD)'),
-            (r'F[óo]sforo\s*\n\s*Total', 'Fósforo Total'),
-        ]
-
-        t2_tratado = texto_efluentes
-        for quebra, uniao in quebras_comuns:
-            t2_tratado = re.sub(quebra, uniao, t2_tratado, flags=re.IGNORECASE)
-
-        def _extrair_rotulo_anterior(texto: str, inicio_match: int, limite_esq: int) -> str:
-            trecho = texto[max(limite_esq, inicio_match - 120):inicio_match]
-            linhas = [l.strip() for l in trecho.splitlines() if l.strip()]
-            return linhas[-1] if linhas else ""
-
-        # Ancora a busca na unidade + valores (execucao O(n) instantanea, imune a ReDoS)
-        regex_p1_p2 = re.compile(
-            r'\s+(mg/L|u\.?pH|°C|mL/L|UNT)\s+((?:[<>]\s*)?[+-]?\d+(?:[.,]\d+)*)\s+((?:[<>]\s*)?[+-]?\d+(?:[.,]\d+)*)',
-            re.IGNORECASE,
-        )
-        pares_efluente = []
-        pos_fim_ant = 0
-        for m in regex_p1_p2.finditer(t2_tratado):
-            raw_param = _extrair_rotulo_anterior(t2_tratado, m.start(), pos_fim_ant)
-            pos_fim_ant = m.end()
-            if not raw_param:
+                i += 1
+                ultima_consumida = i
                 continue
-            unidade_raw, v1_str, v2_str = m.group(1), m.group(2), m.group(3)
-            regra = casar_limite_legal(raw_param)
-            nome_param = regra.parametro if regra else ' '.join(raw_param.split()).strip()
-            unidade = _padronizar_unidade_pdf(unidade_raw)
-            v1_num, v1_txt = converter_valor(v1_str)
-            v2_num, v2_txt = converter_valor(v2_str)
-            pares_efluente.append((regra, nome_param, unidade, v1_num, v1_txt, v2_num, v2_txt))
 
-        eficiencias_pre_map = {}
-        for regra, nome_param, _, v1_num, _, v2_num, _ in pares_efluente:
-            if regra and regra.calcula_eficiencia and v1_num is not None and v2_num is not None and v1_num > 0 and v2_num >= 0:
-                eficiencias_pre_map[nome_param] = regra.avaliar_eficiencia(v1_num, v2_num)['eficiencia_pct']
+        if _eh_linha_ruido_sys(linha):
+            i += 1
+            ultima_consumida = i
+            continue
 
-        p2_valores_map = {}
-        for regra, nome_param, unidade, v1_num, v1_txt, v2_num, v2_txt in pares_efluente:
-            p2_valores_map.setdefault(nome_param, v2_num)
+        if secao_atual == 'eficiencia' and i + 2 < len(linhas_sys):
+            m1 = regex_val_unid.match(linhas_sys[i + 1])
+            m2 = regex_val_unid.match(linhas_sys[i + 2])
+            if m1 and m2:
+                rotulo = _resolver_rotulo_sys(i, ultima_consumida)
+                regra = casar_limite_legal(rotulo)
+                nome_param = regra.parametro if regra else rotulo
+                v1_num, v1_txt = converter_numero_br(m1.group(1))
+                unidade = _padronizar_unidade_pdf(m1.group(2))
+                medicoes_extraidas.append(
+                    _criar_registro_medicao(codigo_campanha, data_coleta, 'P1', regra, nome_param, v1_num, v1_txt, unidade)
+                )
+                i += 3
+                ultima_consumida = i
+                continue
 
-            # Medição P1 (Efluente Bruto)
-            medicoes_extraidas.append({
-                'codigo_laudo': codigo_campanha,
-                'data_coleta': data_coleta,
-                'ponto_coleta': 'P1',
-                'parametro_id': regra.id if regra else None,
-                'parametro': nome_param,
-                'valor_medido': v1_num,
-                'valor_texto': v1_txt,
-                'unidade': unidade,
-                'status_conformidade': 'Informativo',
-                'em_conformidade': None,
-                'norma_violada': None,
-                'alerta': None
-            })
+        elif secao_atual == 'rio' and i + 2 < len(linhas_sys):
+            m3 = regex_val_unid.match(linhas_sys[i + 1])
+            m4 = regex_val_unid.match(linhas_sys[i + 2])
+            if m3 and m4:
+                rotulo = _resolver_rotulo_sys(i, ultima_consumida)
+                regra = casar_limite_legal(rotulo)
+                nome_param = regra.parametro if regra else rotulo
+                v3_num, v3_txt = converter_numero_br(m3.group(1))
+                v4_num, v4_txt = converter_numero_br(m4.group(1))
+                unidade = _padronizar_unidade_pdf(m4.group(2) or m3.group(2))
+                medicoes_extraidas.append(
+                    _criar_registro_medicao(codigo_campanha, data_coleta, 'P3', regra, nome_param, v3_num, v3_txt, unidade)
+                )
+                medicoes_extraidas.append(
+                    _criar_registro_medicao(codigo_campanha, data_coleta, 'P4', regra, nome_param, v4_num, v4_txt, unidade)
+                )
+                if v3_num is not None and v4_num is not None:
+                    pares_rio_sys.append((regra, nome_param, v3_num, v4_num, unidade))
+                i += 3
+                ultima_consumida = i
+                continue
 
-            # Medição P2 (Efluente Tratado) com avaliação de conformidade legal e eficiência
-            status_p2 = "Informativo"
-            em_conf_p2 = None
-            norma_violada = None
-            alerta_p2 = None
-
-            if regra:
-                avaliacao = regra.avaliar_p2(v2_num, eficiencia_pct=eficiencias_pre_map.get(nome_param))
-                status_p2 = avaliacao['status_conformidade']
-                em_conf_p2 = avaliacao['em_conformidade']
-                norma_violada = avaliacao['norma_violada']
-                alerta_p2 = avaliacao['alerta']
-
-                if status_p2 == "Não Conforme":
+        elif secao_atual == 'p2' and i + 2 < len(linhas_sys):
+            val_cand = linhas_sys[i + 1]
+            unid_cand = linhas_sys[i + 2]
+            eh_valor_valido = (
+                bool(regex_val_puro.match(val_cand))
+                or normalizar_texto(val_cand) in ('sem dados', 'nd', 'ausente', 'nao detectado', 'n/a', '-')
+                or bool(regex_unid_pura.match(unid_cand))
+            )
+            if eh_valor_valido and not _eh_linha_ruido_sys(val_cand) and (
+                bool(regex_unid_pura.match(unid_cand)) or bool(regex_val_puro.match(val_cand)) or normalizar_texto(val_cand) == 'sem dados'
+            ):
+                rotulo = _resolver_rotulo_sys(i, ultima_consumida)
+                regra = casar_limite_legal(rotulo)
+                nome_param = regra.parametro if regra else rotulo
+                unid_eh_status = normalizar_texto(unid_cand) in status_sys
+                unidade_std = (regra.unidade if regra else '') if unid_eh_status else _padronizar_unidade_pdf(unid_cand)
+                v2_num, v2_txt = converter_numero_br(val_cand)
+                avaliacao = regra.avaliar_p2(v2_num) if regra else None
+                if avaliacao and avaliacao['status_conformidade'] == "Não Conforme":
                     alertas_nao_conformidade.append({
                         'mes': mes_referencia,
                         'ponto': 'P2',
                         'parametro': nome_param,
                         'valor': v2_num,
-                        'unidade': unidade,
-                        'norma_violada': norma_violada,
-                        'mensagem': alerta_p2
+                        'unidade': unidade_std,
+                        'norma_violada': avaliacao['norma_violada'],
+                        'mensagem': avaliacao['alerta']
                     })
+                medicoes_extraidas.append(
+                    _criar_registro_medicao(codigo_campanha, data_coleta, 'P2', regra, nome_param, v2_num, v2_txt, unidade_std, avaliacao)
+                )
+                i += 3 if unid_eh_status else 4
+                ultima_consumida = i
+                continue
 
-            medicoes_extraidas.append({
-                'codigo_laudo': codigo_campanha,
-                'data_coleta': data_coleta,
-                'ponto_coleta': 'P2',
-                'parametro_id': regra.id if regra else None,
+        i += 1
+
+    # Classifica impactos do rio apos ler P2 para incluir a concentracao tratada nos alertas de atencao
+    p2_valores_sys = {}
+    for m in medicoes_extraidas:
+        if m['ponto_coleta'] == 'P2':
+            p2_valores_sys.setdefault(m['parametro'], m['valor_medido'])
+
+    impactos_rio = []
+    for regra, nome_param, v3_num, v4_num, unidade in pares_rio_sys:
+        item_impacto = classificar_impacto_rio(
+            regra, nome_param, v3_num, v4_num, unidade, v2=p2_valores_sys.get(nome_param)
+        )
+        item_impacto['mes'] = mes_referencia
+        impactos_rio.append(item_impacto)
+
+    return meta, medicoes_extraidas, alertas_nao_conformidade, impactos_rio
+
+
+def _parsear_pdf_laboratorio(
+    texto_completo: str,
+    texto_efluentes: str,
+    texto_rio: str,
+    casar_limite_legal,
+) -> tuple[dict, list, list, list]:
+    """Interpreta laudos laboratoriais externos em PDF (Efluentes P1/P2 e Corpo Receptor P3/P4)."""
+    def buscar_campo(padrao, default=""):
+        m = re.search(padrao, texto_completo)
+        if m:
+            val = m.group(1).strip()
+            val = re.sub(r'^\[|\]$', '', val).strip(' :')
+            return val or default
+        return default
+
+    prox_campo = r'(?=\s+(?:Código do Laudo|Data da Coleta|Unidade Monitorada|Campanha\s*/\s*Mês|Corpo Receptor|Laboratório)\b|\r?\n|$)'
+    codigo_laudo_bruto = buscar_campo(rf'Código do Laudo\s*:?\s*\[?(.*?)\]?{prox_campo}', 'LAUDO-PDF')
+    data_coleta = _parsear_data_pdf(buscar_campo(rf'Data da Coleta\s*:?\s*\[?(.*?)\]?{prox_campo}', ''))
+    unidade_monitorada = buscar_campo(rf'Unidade Monitorada\s*:?\s*\[?(.*?)\]?{prox_campo}', 'ETE Industrial')[:150]
+    campanha_mes_str = buscar_campo(rf'Campanha\s*/\s*Mês\s*:?\s*\[?(.*?)\]?{prox_campo}', '')
+    corpo_receptor = buscar_campo(rf'Corpo Receptor\s*:?\s*\[?(.*?)\]?{prox_campo}', 'Rio Piracicaba (Classe 2)')[:150]
+    laboratorio = buscar_campo(rf'Laboratório\s*:?\s*\[?(.*?)\]?{prox_campo}', 'Laboratório Acreditado')[:150]
+
+    mes_referencia = data_coleta.strftime('%Y-%m')
+    if campanha_mes_str and not any(ph in campanha_mes_str.upper() for ph in ['MM/', 'AAAA']):
+        m_mes = re.search(r'(\d{2})[/-](\d{4})', campanha_mes_str)
+        if m_mes and 1 <= int(m_mes.group(1)) <= 12:
+            mes_referencia = f"{m_mes.group(2)}-{m_mes.group(1)}"
+        else:
+            m_iso_mes = re.match(r'^(\d{4})[-/](\d{2})$', campanha_mes_str)
+            if m_iso_mes and 1 <= int(m_iso_mes.group(2)) <= 12:
+                mes_referencia = f"{m_iso_mes.group(1)}-{m_iso_mes.group(2)}"
+
+    eh_placeholder_codigo = (
+        not codigo_laudo_bruto
+        or bool(re.search(r'\b(ANO|XXXX|NNNN|MODELO)\b', codigo_laudo_bruto, re.IGNORECASE))
+        or codigo_laudo_bruto.upper() in ('LAUDO-ANO-001', 'LAUDO-001', 'LAUDO-PDF')
+    )
+    if eh_placeholder_codigo:
+        codigo_campanha = sanitizar_codigo_laudo(f"CAMP-{mes_referencia}", fallback="CAMP-PDF")
+    else:
+        codigo_campanha = sanitizar_codigo_laudo(codigo_laudo_bruto, fallback=f"CAMP-{mes_referencia}")
+
+    meta = {
+        'codigo_laudo': codigo_campanha,
+        'mes_referencia': mes_referencia,
+        'data_coleta': data_coleta,
+        'laboratorio': laboratorio,
+        'unidade_monitorada': unidade_monitorada,
+        'corpo_receptor': corpo_receptor,
+    }
+
+    def _unir_quebras(texto: str) -> str:
+        tratado = texto
+        for quebra, uniao in _QUEBRAS_PARAMETROS_PDF:
+            tratado = re.sub(quebra, uniao, tratado, flags=re.IGNORECASE)
+        return tratado
+
+    def _extrair_rotulo_anterior(texto: str, inicio_match: int, limite_esq: int) -> str:
+        trecho = texto[max(limite_esq, inicio_match - 120):inicio_match]
+        linhas = [l.strip() for l in trecho.splitlines() if l.strip()]
+        return linhas[-1] if linhas else ""
+
+    t2_tratado = _unir_quebras(texto_efluentes)
+    # Ancora a busca na unidade + valores (execucao O(n) instantanea, imune a ReDoS)
+    regex_p1_p2 = re.compile(
+        r'\s+(mg/L|u\.?pH|°C|mL/L|UNT)\s+((?:[<>]\s*)?[+-]?\d+(?:[.,]\d+)*)\s+((?:[<>]\s*)?[+-]?\d+(?:[.,]\d+)*)',
+        re.IGNORECASE,
+    )
+    pares_efluente = []
+    pos_fim_ant = 0
+    for m in regex_p1_p2.finditer(t2_tratado):
+        raw_param = _extrair_rotulo_anterior(t2_tratado, m.start(), pos_fim_ant)
+        pos_fim_ant = m.end()
+        if not raw_param:
+            continue
+        regra = casar_limite_legal(raw_param)
+        nome_param = regra.parametro if regra else ' '.join(raw_param.split()).strip()
+        unidade = _padronizar_unidade_pdf(m.group(1))
+        v1_num, v1_txt = converter_numero_br(m.group(2))
+        v2_num, v2_txt = converter_numero_br(m.group(3))
+        pares_efluente.append((regra, nome_param, unidade, v1_num, v1_txt, v2_num, v2_txt))
+
+    eficiencias_pre_map = {}
+    for regra, nome_param, _, v1_num, _, v2_num, _ in pares_efluente:
+        if regra and regra.calcula_eficiencia and v1_num is not None and v2_num is not None and v1_num > 0 and v2_num >= 0:
+            eficiencias_pre_map[nome_param] = regra.avaliar_eficiencia(v1_num, v2_num)['eficiencia_pct']
+
+    medicoes_extraidas = []
+    alertas_nao_conformidade = []
+    p2_valores_map = {}
+    for regra, nome_param, unidade, v1_num, v1_txt, v2_num, v2_txt in pares_efluente:
+        p2_valores_map.setdefault(nome_param, v2_num)
+        medicoes_extraidas.append(
+            _criar_registro_medicao(codigo_campanha, data_coleta, 'P1', regra, nome_param, v1_num, v1_txt, unidade)
+        )
+        avaliacao = regra.avaliar_p2(v2_num, eficiencia_pct=eficiencias_pre_map.get(nome_param)) if regra else None
+        if avaliacao and avaliacao['status_conformidade'] == "Não Conforme":
+            alertas_nao_conformidade.append({
+                'mes': mes_referencia,
+                'ponto': 'P2',
                 'parametro': nome_param,
-                'valor_medido': v2_num,
-                'valor_texto': v2_txt,
+                'valor': v2_num,
                 'unidade': unidade,
-                'status_conformidade': status_p2,
-                'em_conformidade': em_conf_p2,
-                'norma_violada': norma_violada,
-                'alerta': alerta_p2
+                'norma_violada': avaliacao['norma_violada'],
+                'mensagem': avaliacao['alerta']
             })
-
-        # 3. Leitura do Corpo Receptor (P3 Montante e P4 Jusante)
-        t3_tratado = texto_rio
-        for quebra, uniao in quebras_comuns:
-            t3_tratado = re.sub(quebra, uniao, t3_tratado, flags=re.IGNORECASE)
-
-        regex_p3_p4 = re.compile(
-            r'\s+(mg/L|u\.?pH|°C|mL/L|UNT)\s+((?:[<>]\s*)?[+-]?\d+(?:[.,]\d+)*)\s+((?:[<>]\s*)?[+-]?\d+(?:[.,]\d+)*)(?:[ \t]+[\+\-]?\d+(?:[.,]\d+)*)?',
-            re.IGNORECASE,
+        medicoes_extraidas.append(
+            _criar_registro_medicao(codigo_campanha, data_coleta, 'P2', regra, nome_param, v2_num, v2_txt, unidade, avaliacao)
         )
 
-        pos_fim_rio = 0
-        for m in regex_p3_p4.finditer(t3_tratado):
-            raw_param = _extrair_rotulo_anterior(t3_tratado, m.start(), pos_fim_rio)
-            pos_fim_rio = m.end()
-            if not raw_param:
-                continue
-            unidade_raw, v3_str, v4_str = m.group(1), m.group(2), m.group(3)
-            regra = casar_limite_legal(raw_param)
-            nome_param = regra.parametro if regra else ' '.join(raw_param.split()).strip()
-            unidade = _padronizar_unidade_pdf(unidade_raw)
+    t3_tratado = _unir_quebras(texto_rio)
+    regex_p3_p4 = re.compile(
+        r'\s+(mg/L|u\.?pH|°C|mL/L|UNT)\s+((?:[<>]\s*)?[+-]?\d+(?:[.,]\d+)*)\s+((?:[<>]\s*)?[+-]?\d+(?:[.,]\d+)*)(?:[ \t]+[\+\-]?\d+(?:[.,]\d+)*)?',
+        re.IGNORECASE,
+    )
+    impactos_rio = []
+    pos_fim_rio = 0
+    for m in regex_p3_p4.finditer(t3_tratado):
+        raw_param = _extrair_rotulo_anterior(t3_tratado, m.start(), pos_fim_rio)
+        pos_fim_rio = m.end()
+        if not raw_param:
+            continue
+        regra = casar_limite_legal(raw_param)
+        nome_param = regra.parametro if regra else ' '.join(raw_param.split()).strip()
+        unidade = _padronizar_unidade_pdf(m.group(1))
+        v3_num, v3_txt = converter_numero_br(m.group(2))
+        v4_num, v4_txt = converter_numero_br(m.group(3))
+        medicoes_extraidas.append(
+            _criar_registro_medicao(codigo_campanha, data_coleta, 'P3', regra, nome_param, v3_num, v3_txt, unidade)
+        )
+        medicoes_extraidas.append(
+            _criar_registro_medicao(codigo_campanha, data_coleta, 'P4', regra, nome_param, v4_num, v4_txt, unidade)
+        )
+        if v3_num is not None and v4_num is not None:
+            item_impacto = classificar_impacto_rio(
+                regra, nome_param, v3_num, v4_num, unidade, v2=p2_valores_map.get(nome_param)
+            )
+            item_impacto['mes'] = mes_referencia
+            impactos_rio.append(item_impacto)
 
-            v3_num, v3_txt = converter_valor(v3_str)
-            v4_num, v4_txt = converter_valor(v4_str)
+    return meta, medicoes_extraidas, alertas_nao_conformidade, impactos_rio
 
-            medicoes_extraidas.append({
-                'codigo_laudo': codigo_campanha,
-                'data_coleta': data_coleta,
-                'ponto_coleta': 'P3',
-                'parametro_id': regra.id if regra else None,
-                'parametro': nome_param,
-                'valor_medido': v3_num,
-                'valor_texto': v3_txt,
-                'unidade': unidade,
-                'status_conformidade': 'Informativo',
-                'em_conformidade': None,
-                'norma_violada': None,
-                'alerta': None
-            })
 
-            medicoes_extraidas.append({
-                'codigo_laudo': codigo_campanha,
-                'data_coleta': data_coleta,
-                'ponto_coleta': 'P4',
-                'parametro_id': regra.id if regra else None,
-                'parametro': nome_param,
-                'valor_medido': v4_num,
-                'valor_texto': v4_txt,
-                'unidade': unidade,
-                'status_conformidade': 'Informativo',
-                'em_conformidade': None,
-                'norma_violada': None,
-                'alerta': None
-            })
-
-            if v3_num is not None and v4_num is not None:
-                item_impacto = classificar_impacto_rio(
-                    regra,
-                    nome_param,
-                    v3_num,
-                    v4_num,
-                    unidade,
-                    v2=p2_valores_map.get(nome_param)
-                )
-                item_impacto['mes'] = mes_referencia
-                impactos_rio.append(item_impacto)
-
-    # 4. Cálculo de Eficiência da ETE (P1 vs P2) usando parametros marcados com calcula_eficiencia
+def _calcular_eficiencias_pdf(
+    medicoes_extraidas: list,
+    alertas_nao_conformidade: list,
+    todos_limites: list,
+    mes_referencia: str,
+    eh_relatorio_sistema: bool,
+) -> list:
+    """Calcula eficiencias P1 vs P2 para parametros de carga e reavalia metas legais na reimportacao."""
     p1_map = {}
     p1_unid_map = {}
     p2_map = {}
@@ -1648,59 +1610,94 @@ def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict
             p2_map.setdefault(m['parametro'], m['valor_medido'])
 
     eficiencias_calculadas = []
-    regras_eficiencia = [r for r in todos_limites if r.calcula_eficiencia]
-    for regra in regras_eficiencia:
+    for regra in todos_limites:
+        if not regra.calcula_eficiencia:
+            continue
         nome_oficial = regra.parametro
-        if nome_oficial in p1_map and nome_oficial in p2_map:
-            v1 = p1_map[nome_oficial]
-            v2 = p2_map[nome_oficial]
-            if v1 is not None and v2 is not None and v1 > 0 and v2 >= 0:
-                avaliacao_ef = regra.avaliar_eficiencia(v1, v2)
-                ef_pct = avaliacao_ef['eficiencia_pct']
-                if ef_pct is None:
-                    continue
-                avaliacao = avaliacao_ef['avaliacao']
-                meta_atingida = avaliacao_ef['atingiu_meta']
-                unidade_ef = p1_unid_map.get(nome_oficial) or regra.unidade or 'mg/L'
+        if nome_oficial not in p1_map or nome_oficial not in p2_map:
+            continue
+        v1 = p1_map[nome_oficial]
+        v2 = p2_map[nome_oficial]
+        if v1 is None or v2 is None or v1 <= 0 or v2 < 0:
+            continue
 
-                eficiencias_calculadas.append({
-                    'parametro': nome_oficial,
-                    'entrada_p1': v1,
-                    'saida_p2': v2,
-                    'unidade': unidade_ef,
-                    'eficiencia_pct': ef_pct,
-                    'avaliacao': avaliacao,
-                    'atingiu_meta': meta_atingida,
-                    'mes': mes_referencia
-                })
+        avaliacao_ef = regra.avaliar_eficiencia(v1, v2)
+        ef_pct = avaliacao_ef['eficiencia_pct']
+        if ef_pct is None:
+            continue
 
-                # No modo de reimportacao do PDF do proprio sistema, reavalia P2 caso haja meta de eficiencia
-                if eh_relatorio_sistema and regra.eficiencia_minima_pct is not None:
-                    for m in medicoes_extraidas:
-                        if m['ponto_coleta'] == 'P2' and m['parametro'] == nome_oficial:
-                            reav = regra.avaliar_p2(v2, eficiencia_pct=ef_pct)
-                            if reav['status_conformidade'] == 'Não Conforme':
-                                alerta_existente = next(
-                                    (a for a in alertas_nao_conformidade if a['parametro'] == nome_oficial and a['ponto'] == 'P2'),
-                                    None,
-                                )
-                                if alerta_existente:
-                                    alerta_existente['norma_violada'] = reav['norma_violada']
-                                    alerta_existente['mensagem'] = reav['alerta']
-                                else:
-                                    alertas_nao_conformidade.append({
-                                        'mes': mes_referencia,
-                                        'ponto': 'P2',
-                                        'parametro': nome_oficial,
-                                        'valor': v2,
-                                        'unidade': m['unidade'],
-                                        'norma_violada': reav['norma_violada'],
-                                        'mensagem': reav['alerta']
-                                    })
-                            m['status_conformidade'] = reav['status_conformidade']
-                            m['em_conformidade'] = reav['em_conformidade']
-                            m['norma_violada'] = reav['norma_violada']
-                            m['alerta'] = reav['alerta']
+        eficiencias_calculadas.append({
+            'parametro': nome_oficial,
+            'entrada_p1': v1,
+            'saida_p2': v2,
+            'unidade': p1_unid_map.get(nome_oficial) or regra.unidade or 'mg/L',
+            'eficiencia_pct': ef_pct,
+            'avaliacao': avaliacao_ef['avaliacao'],
+            'atingiu_meta': avaliacao_ef['atingiu_meta'],
+            'mes': mes_referencia
+        })
+
+        # No modo de reimportacao do PDF do proprio sistema, reavalia P2 caso haja meta de eficiencia
+        if eh_relatorio_sistema and regra.eficiencia_minima_pct is not None:
+            for m in medicoes_extraidas:
+                if m['ponto_coleta'] == 'P2' and m['parametro'] == nome_oficial:
+                    reav = regra.avaliar_p2(v2, eficiencia_pct=ef_pct)
+                    if reav['status_conformidade'] == 'Não Conforme':
+                        alerta_existente = next(
+                            (a for a in alertas_nao_conformidade if a['parametro'] == nome_oficial and a['ponto'] == 'P2'),
+                            None,
+                        )
+                        if alerta_existente:
+                            alerta_existente['norma_violada'] = reav['norma_violada']
+                            alerta_existente['mensagem'] = reav['alerta']
+                        else:
+                            alertas_nao_conformidade.append({
+                                'mes': mes_referencia,
+                                'ponto': 'P2',
+                                'parametro': nome_oficial,
+                                'valor': v2,
+                                'unidade': m['unidade'],
+                                'norma_violada': reav['norma_violada'],
+                                'mensagem': reav['alerta']
+                            })
+                    m['status_conformidade'] = reav['status_conformidade']
+                    m['em_conformidade'] = reav['em_conformidade']
+                    m['norma_violada'] = reav['norma_violada']
+                    m['alerta'] = reav['alerta']
+
+    return eficiencias_calculadas
+
+
+def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict:
+    """
+    Extrai metadados e resultados analiticos (P1 a P4) de arquivos PDF via pypdf.
+    Identifica automaticamente tanto laudos laboratoriais quanto relatorios tecnicos
+    exportados pelo proprio sistema, recalculando eficiencias, conformidade e impacto no rio.
+    """
+    texto_completo, textos_paginas = _extrair_texto_pdf(origem_pdf)
+    todos_limites = LimiteLegal.query.all()
+    casar_limite_legal = _montar_casador_parametros(todos_limites)
+
+    texto_compacto = re.sub(r'\s+', ' ', texto_completo)
+    eh_relatorio_sistema = "RELATÓRIO TÉCNICO DE CONFORMIDADE AMBIENTAL" in texto_compacto
+
+    if eh_relatorio_sistema:
+        meta, medicoes_extraidas, alertas_nao_conformidade, impactos_rio = _parsear_pdf_sistema(
+            texto_completo, casar_limite_legal
+        )
+    else:
+        texto_efluentes, texto_rio = separar_secoes_pdf(texto_completo, textos_paginas)
+        meta, medicoes_extraidas, alertas_nao_conformidade, impactos_rio = _parsear_pdf_laboratorio(
+            texto_completo, texto_efluentes, texto_rio, casar_limite_legal
+        )
+
+    eficiencias_calculadas = _calcular_eficiencias_pdf(
+        medicoes_extraidas,
+        alertas_nao_conformidade,
+        todos_limites,
+        meta['mes_referencia'],
+        eh_relatorio_sistema,
+    )
 
     if not medicoes_extraidas:
         raise ValueError(
@@ -1708,7 +1705,10 @@ def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict
             "Verifique se o documento contém as tabelas de resultados com valores e unidades."
         )
 
-    regras_por_id = {r.id: r.norma_mais_restritiva for r in todos_limites}
+    mes_referencia = meta['mes_referencia']
+    codigo_campanha = meta['codigo_laudo']
+    data_coleta = meta['data_coleta']
+
     medicoes_p2_resumo = [
         {
             'mes': mes_referencia,
@@ -1716,7 +1716,7 @@ def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict
             'valor_medido': m['valor_medido'],
             'valor_texto': m['valor_texto'],
             'unidade': m['unidade'],
-            'norma_mais_restritiva': regras_por_id.get(m['parametro_id']) or 'Monitoramento',
+            'norma_mais_restritiva': m.get('norma_mais_restritiva') or 'Monitoramento',
             'status_conformidade': m['status_conformidade'],
         }
         for m in medicoes_extraidas
@@ -1730,9 +1730,9 @@ def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict
         'codigo_laudo': codigo_campanha,
         'data_coleta': data_coleta,
         'mes_referencia': mes_referencia,
-        'unidade_monitorada': unidade_monitorada,
-        'corpo_receptor': corpo_receptor,
-        'laboratorio': laboratorio,
+        'unidade_monitorada': meta['unidade_monitorada'],
+        'corpo_receptor': meta['corpo_receptor'],
+        'laboratorio': meta['laboratorio'],
         'total_linhas': len(medicoes_extraidas),
         'campanhas_processadas': [mes_referencia],
         'medicoes': medicoes_extraidas,
@@ -1764,8 +1764,6 @@ def importar_relatorio_pdf(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict:
     mes_referencia = dados['mes_referencia']
     data_coleta = dados['data_coleta']
 
-    regras_por_id = {r.id: r.norma_mais_restritiva for r in LimiteLegal.query.all()}
-
     medicoes_objs = [
         MedicaoSessao(
             codigo_laudo=codigo_campanha,
@@ -1780,7 +1778,7 @@ def importar_relatorio_pdf(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict:
             em_conformidade=m['em_conformidade'],
             norma_violada=m['norma_violada'],
             alerta=m['alerta'],
-            norma_mais_restritiva=regras_por_id.get(m['parametro_id']),
+            norma_mais_restritiva=m.get('norma_mais_restritiva'),
         )
         for m in dados['medicoes']
     ]
@@ -1898,38 +1896,24 @@ def obter_dados_dashboard(campanha_filtro: str = None, parametro_filtro: str = N
     total_alertas_rio = 0
     total_atencao_rio = 0
 
+    mapa_regras = LimiteLegal.montar_mapa_busca()
+    params_eficiencia = sorted({r.parametro for r in mapa_regras.values() if r.calcula_eficiencia})
+    for padrao_ef in ('DBO5,20', 'DQO', 'Sólidos Suspensos Totais'):
+        if padrao_ef not in params_eficiencia:
+            params_eficiencia.append(padrao_ef)
+
     alertas_p2 = []
     investigacoes_rio = []
     contagem_violacoes_param = {}
-    ef_valores_por_param = {'DBO5,20': [], 'DQO': [], 'Sólidos Suspensos Totais': []}
+    ef_valores_por_param = {p: [] for p in params_eficiencia}
     resumo_campanhas = []
 
-    mapa_regras = LimiteLegal.montar_mapa_busca()
     codigos_filtrados = {l.codigo_laudo for l in laudos_filtrados}
     impactos_por_laudo = {}
 
     for l in todos_laudos:
         medicoes_p2 = [m for m in l.medicoes if m.ponto_coleta == 'P2']
-        medicoes_p3 = [m for m in l.medicoes if m.ponto_coleta == 'P3']
-        medicoes_p4 = [m for m in l.medicoes if m.ponto_coleta == 'P4']
-
-        p2_map = _mapear_primeira_medicao(medicoes_p2)
-        p3_map = _mapear_primeira_medicao(medicoes_p3)
-        p4_map = _mapear_primeira_medicao(medicoes_p4)
-
-        impactos_l = []
-        for param_nome in sorted(set(p3_map.keys()).intersection(set(p4_map.keys()))):
-            m3 = p3_map[param_nome]
-            m4 = p4_map[param_nome]
-            v3 = sanitizar_float(m3.valor_medido)
-            v4 = sanitizar_float(m4.valor_medido)
-            if v3 is None or v4 is None:
-                continue
-            v2 = sanitizar_float(p2_map[param_nome].valor_medido) if param_nome in p2_map else None
-            regra = LimiteLegal.buscar_por_nome(param_nome, mapa_busca=mapa_regras)
-            unidade = m4.unidade or m3.unidade or (regra.unidade if regra else 'mg/L')
-            imp = classificar_impacto_rio(regra, param_nome, v3, v4, unidade, v2=v2)
-            impactos_l.append(imp)
+        impactos_l = _calcular_impactos_rio_medicoes(l.medicoes, mapa_regras=mapa_regras)
         impactos_por_laudo[l.codigo_laudo] = impactos_l
 
         conf_l = sum(1 for m in medicoes_p2 if m.status_conformidade == 'Conforme')
@@ -2007,11 +1991,7 @@ def obter_dados_dashboard(campanha_filtro: str = None, parametro_filtro: str = N
         f"{l.campanha_mes} ({l.codigo_laudo})" if contagem_meses[l.campanha_mes] > 1 else l.campanha_mes
         for l in todos_laudos
     ]
-    series_eficiencia = {
-        'DBO5,20': [],
-        'DQO': [],
-        'Sólidos Suspensos Totais': [],
-    }
+    series_eficiencia = {p: [] for p in params_eficiencia}
     for l in todos_laudos:
         ef_map = {e.parametro: sanitizar_float(e.eficiencia_percentual) for e in l.eficiencias}
         for p_nome in series_eficiencia:
@@ -2039,14 +2019,11 @@ def obter_dados_dashboard(campanha_filtro: str = None, parametro_filtro: str = N
 
     regra_param_sel = LimiteLegal.buscar_por_nome(parametro_selecionado, mapa_busca=mapa_regras) if parametro_selecionado else None
     valores_p2_serie = []
-    valores_p1_serie = []
     unidade_param_sel = regra_param_sel.unidade if regra_param_sel else ''
 
     for l in todos_laudos:
         m_p2 = next((m for m in l.medicoes if m.ponto_coleta == 'P2' and m.parametro == parametro_selecionado), None)
-        m_p1 = next((m for m in l.medicoes if m.ponto_coleta == 'P1' and m.parametro == parametro_selecionado), None)
         valores_p2_serie.append(sanitizar_float(m_p2.valor_medido) if m_p2 else None)
-        valores_p1_serie.append(sanitizar_float(m_p1.valor_medido) if m_p1 else None)
         if not unidade_param_sel and m_p2:
             unidade_param_sel = m_p2.unidade
 
@@ -2055,7 +2032,6 @@ def obter_dados_dashboard(campanha_filtro: str = None, parametro_filtro: str = N
         'unidade': unidade_param_sel,
         'meses': meses_labels,
         'valores_p2': valores_p2_serie,
-        'valores_p1': valores_p1_serie,
         'limite_max_restritivo': regra_param_sel.limite_max_restritivo if regra_param_sel else None,
         'limite_min_restritivo': regra_param_sel.limite_min_restritivo if regra_param_sel else None,
         'limite_max_estrito': regra_param_sel.limite_max_estrito if regra_param_sel else False,

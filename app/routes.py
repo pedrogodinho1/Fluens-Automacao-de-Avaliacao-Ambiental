@@ -4,7 +4,7 @@ import os
 import re
 import secrets
 import zipfile
-from flask import render_template, request, redirect, url_for, flash, send_file, jsonify, session
+from flask import render_template, request, redirect, url_for, flash, send_file, jsonify, session, make_response
 from werkzeug.exceptions import HTTPException
 from app import app
 from app.services import (
@@ -126,6 +126,15 @@ def injetar_csrf_token():
     return {'csrf_token': gerar_csrf_token}
 
 
+def _redirecionar_origem(origem: str):
+    """Redireciona de forma segura para uma rota interna permitida com base na origem do formulario."""
+    if origem == 'dashboard':
+        return redirect(url_for('dashboard'))
+    if origem == 'importar_pdf':
+        return redirect(url_for('importar_pdf'))
+    return redirect(url_for('index'))
+
+
 @app.before_request
 def validar_csrf():
     """Valida o token CSRF em requisicoes que alteram estado (POST/PUT/DELETE/PATCH)."""
@@ -138,11 +147,8 @@ def validar_csrf():
         if request.path.startswith('/api/'):
             return jsonify({'erro': mensagem}), 403
         flash(mensagem, "error")
-        if request.path == '/importar-pdf' or request.form.get('origem') == 'importar_pdf':
-            return redirect(url_for('importar_pdf'))
-        if request.form.get('origem') == 'dashboard':
-            return redirect(url_for('dashboard'))
-        return redirect(url_for('index'))
+        origem = 'importar_pdf' if request.path == '/importar-pdf' else request.form.get('origem', 'index')
+        return _redirecionar_origem(origem)
     return None
 
 
@@ -156,7 +162,7 @@ def aplicar_cabecalhos_seguranca(response):
     response.headers.setdefault(
         'Content-Security-Policy',
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; "
+        "script-src 'self' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
         "font-src 'self' https://fonts.gstatic.com data:; "
         "img-src 'self' data: blob:; "
@@ -319,11 +325,7 @@ def excluir_laudo_rota(codigo_laudo):
         app.logger.exception("Erro ao excluir laudo %r.", codigo_laudo)
         flash("Não foi possível excluir o laudo.", "error")
 
-    if origem == 'dashboard':
-        return redirect(url_for('dashboard'))
-    if origem == 'importar_pdf':
-        return redirect(url_for('importar_pdf'))
-    return redirect(url_for('index'))
+    return _redirecionar_origem(origem)
 
 
 @app.route('/laudos/limpar', methods=['POST'])
@@ -340,11 +342,7 @@ def limpar_laudos_rota():
         app.logger.exception("Erro ao limpar historico de laudos.")
         flash("Não foi possível limpar o histórico.", "error")
 
-    if origem == 'dashboard':
-        return redirect(url_for('dashboard'))
-    if origem == 'importar_pdf':
-        return redirect(url_for('importar_pdf'))
-    return redirect(url_for('index'))
+    return _redirecionar_origem(origem)
 
 
 @app.errorhandler(413)
@@ -359,30 +357,32 @@ def arquivo_muito_grande(_error):
     return redirect(url_for('index'))
 
 
-@app.errorhandler(404)
-def pagina_nao_encontrada(_error):
-    """Exibe pagina personalizada de erro 404 ou JSON para chamadas da API."""
-    if request.path.startswith('/api/'):
-        return jsonify({'erro': 'Recurso não encontrado.'}), 404
-    return render_template(
-        'erro.html',
-        codigo=404,
-        titulo='Página ou laudo não encontrado',
-        descricao='O endereço solicitado não existe ou o laudo já não está carregado na sessão atual. Se o servidor foi reiniciado ou os dados foram limpos, importe o arquivo novamente.'
-    ), 404
+_MENSAGENS_API_HTTP = {
+    400: 'Requisição inválida.',
+    401: 'Autenticação necessária para acessar este recurso.',
+    403: 'Acesso negado para este recurso.',
+    404: 'Recurso não encontrado.',
+    405: 'Método HTTP não permitido para este recurso.',
+    429: 'Muitas requisições em sequência. Tente novamente em instantes.',
+    500: 'Erro interno ao processar a solicitação.',
+    503: 'Serviço temporariamente indisponível.',
+}
 
 
-@app.errorhandler(405)
-def metodo_nao_permitido(_error):
-    """Exibe pagina personalizada de erro 405 ou JSON quando o metodo HTTP nao e suportado pela rota."""
+@app.errorhandler(HTTPException)
+def erro_http_generico(error: HTTPException):
+    """Exibe erro.html com o codigo HTTP correspondente (ou JSON na API) para qualquer HTTPException."""
+    codigo = error.code or 500
+    if codigo >= 500:
+        app.logger.exception("Erro HTTP %s: %s", codigo, error)
     if request.path.startswith('/api/'):
-        return jsonify({'erro': 'Método HTTP não permitido para este recurso.'}), 405
-    return render_template(
-        'erro.html',
-        codigo=405,
-        titulo='Ação não permitida por acesso direto',
-        descricao='Esta rota aceita apenas envio de formulário pela aplicação. Utilize os botões da interface ou retorne à tela inicial.'
-    ), 405
+        mensagem = _MENSAGENS_API_HTTP.get(codigo, f"Erro HTTP {codigo} ao processar a solicitação.")
+        resp = make_response(jsonify({'erro': mensagem}), codigo)
+    else:
+        resp = make_response(render_template('erro.html', codigo=codigo), codigo)
+    if codigo == 405 and getattr(error, 'valid_methods', None):
+        resp.headers['Allow'] = ', '.join(sorted(error.valid_methods))
+    return resp
 
 
 @app.errorhandler(500)
@@ -390,10 +390,5 @@ def erro_interno_servidor(error):
     """Registra falhas internas inesperadas no log e exibe tela amigavel de erro 500."""
     app.logger.exception("Erro interno não tratado: %s", error)
     if request.path.startswith('/api/'):
-        return jsonify({'erro': 'Erro interno ao processar a solicitação.'}), 500
-    return render_template(
-        'erro.html',
-        codigo=500,
-        titulo='Erro interno ao processar a página',
-        descricao='Ocorreu uma falha inesperada no servidor. Tente novamente ou retorne para a tela inicial.'
-    ), 500
+        return jsonify({'erro': _MENSAGENS_API_HTTP[500]}), 500
+    return render_template('erro.html', codigo=500), 500

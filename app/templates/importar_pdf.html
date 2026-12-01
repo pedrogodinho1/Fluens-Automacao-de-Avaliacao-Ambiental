@@ -109,7 +109,7 @@
                     <span>Varredura de Parâmetros</span>
                 </div>
                 <p class="text-xs text-slate-600 leading-relaxed">
-                    Mapeamento automático de 19 parâmetros em P1/P2 e 9 ensaios no corpo receptor em P3/P4.
+                    Mapeamento automático dos 22 parâmetros normativos nos pontos P1/P2 e no corpo receptor (P3/P4).
                 </p>
             </div>
 
@@ -125,81 +125,9 @@
         </div>
     </div>
 
-    {% if campanhas %}
-    <div id="historico" class="station-card max-w-5xl">
-        <div class="station-card-header">
-            <div>
-                <h2 class="text-xs font-bold text-slate-900 uppercase tracking-wide font-mono">Histórico de Laudos da Sessão</h2>
-                <p class="text-[11px] text-slate-500 font-mono mt-0.5">Campanhas carregadas na sessão atual (em memória)</p>
-            </div>
-            <div class="flex flex-wrap items-center gap-2">
-                <input type="search"
-                       data-table-filter="tabela-historico-pdf"
-                       placeholder="Filtrar campanha..."
-                       class="table-search-input">
-                <span class="stamp-badge stamp-info">
-                    {{ campanhas|length }} {{ 'campanha na sessão' if campanhas|length == 1 else 'campanhas na sessão' }}
-                </span>
-                <form action="{{ url_for('limpar_laudos_rota') }}" method="POST"
-                      data-confirm="Deseja excluir todas as campanhas importadas para visualizar outros laudos? As normas e parâmetros cadastrados serão mantidos.">
-                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <input type="hidden" name="origem" value="importar_pdf">
-                    <button type="submit" class="btn-industrial-danger py-1 px-2.5 text-[11px]">
-                        Limpar histórico
-                    </button>
-                </form>
-            </div>
-        </div>
-
-        <div class="overflow-x-auto">
-            <table id="tabela-historico-pdf" class="lab-table">
-                <thead>
-                    <tr>
-                        <th class="text-left">Código</th>
-                        <th class="text-left">Mês Referência</th>
-                        <th class="text-left">Data Coleta</th>
-                        <th class="text-left">Laboratório</th>
-                        <th class="text-left">Medições</th>
-                        <th class="text-right">Ações</th>
-                    </tr>
-                </thead>
-                <tbody class="font-mono">
-                    {% for c in campanhas %}
-                    <tr data-searchable="true">
-                        <td class="font-bold text-[#971E84]">{{ c.codigo_laudo }}</td>
-                        <td>
-                            <span class="stamp-badge stamp-info">{{ c.campanha_mes }}</span>
-                        </td>
-                        <td class="text-slate-600">{{ c.data_coleta.strftime('%d/%m/%Y') }}</td>
-                        <td class="text-slate-700 font-sans font-medium">{{ c.laboratorio or 'Laboratório Acreditado' }}</td>
-                        <td class="text-slate-500">{{ c.medicoes|length }} registros</td>
-                        <td class="text-right space-x-2 whitespace-nowrap">
-                            <a href="{{ url_for('ver_relatorio', codigo_laudo=c.codigo_laudo) }}"
-                               class="text-[#971E84] hover:text-[#7e186e] font-semibold text-xs transition-colors">
-                                Abrir Parecer
-                            </a>
-                            <span class="text-slate-300">|</span>
-                            <a href="{{ url_for('baixar_relatorio_pdf', codigo_laudo=c.codigo_laudo) }}"
-                               class="text-slate-600 hover:text-slate-900 text-xs transition-colors">
-                                Download PDF
-                            </a>
-                            <span class="text-slate-300">|</span>
-                            <form action="{{ url_for('excluir_laudo_rota', codigo_laudo=c.codigo_laudo) }}" method="POST" class="inline"
-                                  data-confirm="Deseja excluir o laudo {{ c.codigo_laudo }}?">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <input type="hidden" name="origem" value="importar_pdf">
-                                <button type="submit" class="text-rose-600 hover:text-rose-800 font-semibold text-xs transition-colors">
-                                    Excluir
-                                </button>
-                            </form>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
-    </div>
-    {% endif %}
+    {% set historico_table_id = 'tabela-historico-pdf' %}
+    {% set historico_origem = 'importar_pdf' %}
+    {% include '_historico_laudos.html' %}
 
 </div>
 {% endblock %}
