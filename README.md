@@ -33,8 +33,12 @@ O banco de referência local (`instance/monitoramento.db`) mantém cadastrados o
 - **Leitor automático de laudos PDF:** extração de texto via `pypdf` compatível tanto com laudos laboratoriais (independente do número fixo de páginas) quanto com relatórios técnicos gerados pelo próprio sistema, com aviso claro para PDFs escaneados sem texto selecionável.
 - **Dashboard Ambiental interativo:** painel consolidado com 4 cartões de KPIs, filtros dinâmicos por campanha e por parâmetro via API JSON (`/api/dashboard`), 5 gráficos em `Chart.js` (conformidade em P2, eficiência histórica da ETE, comparativo P3 vs P4 no Rio Piracicaba, série histórica do parâmetro selecionado e ranking de não conformidades), painéis de alertas e tabela consolidada com busca rápida.
 - **Parecer técnico e exportação em PDF:** visualização web detalhada por campanha (`/relatorio/<codigo_laudo>`) e geração de laudo técnico oficial em PDF diretamente em memória via `xhtml2pdf`, sem gravar arquivos temporários no disco.
+- **Parecer preliminar automático:** diagnóstico técnico gerado automaticamente em cada relatório (individual ou consolidado multi-campanha) com classificação global, síntese executiva, análise de P2, eficiência da ETE, avaliação do Rio Piracicaba, recomendações priorizadas por parâmetro violado, exportação em `.txt` (`/relatorio/<codigo_laudo>/parecer-txt`) e endpoint JSON (`/api/relatorio/<codigo_laudo>/parecer`).
+- **Alertas por e-mail (híbrido):** disparo manual pela tela do relatório com pré-visualização HTML (`/relatorio/<codigo_laudo>/alerta-preview`), anexo opcional do laudo oficial em PDF, API JSON (`/api/alertas/enviar`) e disparo automático pós-importação em segundo plano (`ALERTA_EMAIL_AUTO=true`). Suporta **SMTP** (STARTTLS/SSL), **Resend API** e **Brevo API** (HTTPS) com fallback automático para **Modo Simulação** quando não há credenciais no `.env`.
+- **Assistente de Inteligência Artificial (`/assistente-ia`):** integração multi-provedor via HTTPS nativo (**Google Gemini** com fallback automático e cooldown em picos `503`/`429`, **Groq AI** e **OpenAI**), com chat técnico conectado aos laudos da sessão (`/api/ia/perguntar`), diagnóstico executivo consolidado (`/api/ia/diagnostico`) e aprimoramento narrativo do parecer preliminar (`/relatorio/<codigo_laudo>/parecer-ia`).
+- **Tendências históricas e previsões (`/tendencias`):** regressão linear (OLS) sobre as campanhas importadas com coeficiente R², projeções futuras (+1, +3 ou +6 meses) com faixa de predição (~80%), 3 gráficos interativos em `Chart.js` via `/api/tendencias` (Efluente P2, Eficiência da ETE e Rio Piracicaba P4) e Radar de Risco Preditivo para antecipar potenciais desvios legais.
 - **Sessão em memória isolada:** as campanhas importadas ficam armazenadas apenas na memória e isoladas por sessão de navegador (com proteção concorrente, limite de memória e expiração automática após 6 horas de inatividade), enquanto o SQLite mantém apenas as tabelas de referência legal e é inicializado automaticamente na primeira execução.
-- **Segurança e robustez:** proteção CSRF em todos os formulários `POST`, validação real do tipo de arquivo por assinatura (Magic Bytes) com proteção contra zip-bomb real, path traversal e XXE em planilhas `.xlsx`, limites anti-DoS em parsers de Excel/PDF, bloqueio anti-SSRF/LFI na geração de PDF (`xhtml2pdf`), limite de upload de 16 MB com tratamento HTTP 413, cabeçalhos HTTP de segurança (`Content-Security-Policy` com `script-src` sem `'unsafe-inline'`, `Cache-Control: no-store`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` e `HSTS` quando HTTPS estiver ativo), cookies de sessão `HttpOnly`/`SameSite=Lax`, página personalizada de erro (`erro.html`) com exibição dinâmica para qualquer código HTTP (`HTTPException` e 500) e interface responsiva para desktop, tablet e celular.
+- **Segurança e robustez:** proteção CSRF em todos os formulários e endpoints `POST`, rate limit por sessão nas rotas de IA e e-mail, proteção contra SMTP Header Injection e delimitação contra prompt injection nos dados enviados à IA, validação real do tipo de arquivo por assinatura (Magic Bytes) com proteção contra zip-bomb real, path traversal e XXE em planilhas `.xlsx`, limites anti-DoS em parsers de Excel/PDF, bloqueio anti-SSRF/LFI na geração de PDF (`xhtml2pdf`), limite de upload de 16 MB com tratamento HTTP 413, cabeçalhos HTTP de segurança (`Content-Security-Policy` com `script-src` sem `'unsafe-inline'`, `Cache-Control: no-store`, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` e `HSTS` quando HTTPS estiver ativo), cookies de sessão `HttpOnly`/`SameSite=Lax`, página personalizada de erro (`erro.html`) com exibição dinâmica para qualquer código HTTP (`HTTPException` e 500) e interface responsiva para desktop, tablet e celular.
 
 ## Tecnologias utilizadas
 
@@ -48,48 +52,68 @@ O banco de referência local (`instance/monitoramento.db`) mantém cadastrados o
 ```text
 HACKATON/
 ├── app/
-│   ├── __init__.py                   # Inicializacao do Flask, dotenv, limite de upload e SQLAlchemy
-│   ├── models.py                     # Modelos relacionais de referencia (pontos, legislacoes e limites legais)
-│   ├── routes.py                     # Rotas web, API JSON, protecao CSRF, CSP, magic bytes e handlers de erro
-│   ├── seed.py                       # Carga inicial e auto-inicializacao das tabelas de referencia
-│   ├── services.py                   # Regras ambientais, sessao isolada com TTL, parsers Excel/PDF e gerador PDF
+│   ├── __init__.py                   # Inicialização do Flask, dotenv, limite de upload, SQLAlchemy e blueprints
+│   ├── alertas_routes.py             # Blueprint de rotas e API JSON dos alertas por e-mail e pré-visualização
+│   ├── email_alerts.py               # Serviço de alertas por e-mail (SMTP, Resend, Brevo, Simulação e anexo PDF)
+│   ├── ia_routes.py                  # Blueprint da aba Assistente IA e endpoints JSON (chat e diagnóstico)
+│   ├── ia_service.py                 # Integração multi-provedor de IA (Gemini com fallback/cooldown, Groq e OpenAI)
+│   ├── models.py                     # Modelos relacionais de referência (pontos, legislações e limites legais)
+│   ├── parecer_routes.py             # Blueprint do parecer preliminar automático (download .txt, IA e API JSON)
+│   ├── parecer_service.py            # Motor técnico de parecer preliminar, plano de ação e narrativa complementar
+│   ├── routes.py                     # Rotas web, API JSON, proteção CSRF, CSP, magic bytes e handlers de erro
+│   ├── seed.py                       # Carga inicial e auto-inicialização das tabelas de referência
+│   ├── services.py                   # Regras ambientais, sessão isolada com TTL, parsers Excel/PDF e gerador PDF
+│   ├── tendencias_routes.py          # Blueprint da aba Tendências Históricas e Previsões (/tendencias e API JSON)
+│   ├── tendencias_service.py         # Regressão linear (OLS), faixas de predição e Radar de Risco Preditivo
+│   ├── utils.py                      # Utilitários compartilhados (sessão LRU/TTL, rate limiter, env, logger e formatação)
 │   ├── static/
 │   │   ├── css/style.css             # Design system, grade blueprint, spinner, scroll e regras responsivas
 │   │   ├── images/
-│   │   │   ├── icon.svg              # Icone principal da aplicacao e favicon
-│   │   │   └── tubo-de-ensaio.png    # Ilustracao exibida na pagina personalizada de erro
+│   │   │   ├── icon.svg              # Ícone principal da aplicação e favicon
+│   │   │   └── tubo-de-ensaio.png    # Ilustração exibida na página personalizada de erro
 │   │   └── js/
-│   │       ├── app.js                # Dropzones, filtros de tabela, alertas fechaveis e loader
-│   │       ├── dashboard.js          # Logica interativa, filtros via API JSON e graficos Chart.js do Dashboard
+│   │       ├── app.js                # Dropzones, filtros de tabela, alertas fecháveis e loader
+│   │       ├── assistente_ia.js      # Chat interativo e diagnóstico executivo do Assistente IA
+│   │       ├── dashboard.js          # Lógica interativa, filtros via API JSON e gráficos Chart.js do Dashboard
 │   │       ├── loader-init.js        # Restaura e limpa o overlay de carregamento sem scripts inline
-│   │       └── tailwind-config.js    # Configuracao de tema e fontes do Tailwind CSS
+│   │       ├── tailwind-config.js    # Configuração de tema e fontes do Tailwind CSS
+│   │       └── tendencias.js         # Filtros dinâmicos e gráficos Chart.js de tendências e previsões
 │   └── templates/
-│       ├── _head_assets.html         # Partial compartilhado de favicon, fontes, Tailwind e configuracao
-│       ├── _historico_laudos.html    # Partial compartilhado da tabela de campanhas carregadas na sessao
-│       ├── _relatorio_macros.html    # Macros Jinja2 de badges e tabelas do parecer tecnico
-│       ├── base.html                 # Layout base com navegacao responsiva e rodape
-│       ├── index.html                # Aba Relatorio de Excel
+│       ├── _alerta_email_panel.html  # Partial do painel de disparo e pré-visualização de alertas por e-mail
+│       ├── _head_assets.html         # Partial compartilhado de favicon, fontes, Tailwind e configuração
+│       ├── _historico_laudos.html    # Partial compartilhado da tabela de campanhas carregadas na sessão
+│       ├── _parecer_preliminar.html  # Partial do card de parecer preliminar automático e plano de ação
+│       ├── _relatorio_macros.html    # Macros Jinja2 de badges e tabelas do parecer técnico
+│       ├── assistente_ia.html        # Aba Assistente IA Ambiental (chat técnico e diagnóstico executivo)
+│       ├── base.html                 # Layout base com navegação responsiva e rodapé
+│       ├── index.html                # Aba Relatório de Excel
 │       ├── importar_pdf.html         # Aba Leitor de PDF
 │       ├── dashboard.html            # Aba Dashboard Ambiental
-│       ├── relatorio.html            # Parecer tecnico detalhado
-│       ├── relatorio_pdf.html        # Template A4 para exportacao em PDF
-│       └── erro.html                 # Pagina personalizada para codigos de erro HTTP (400, 404, 500, etc.)
+│       ├── email_alerta.html         # Template HTML responsivo dos e-mails de alerta ambiental
+│       ├── relatorio.html            # Parecer técnico detalhado
+│       ├── relatorio_pdf.html        # Template A4 para exportação em PDF
+│       ├── tendencias.html           # Aba Tendências Históricas, Previsões e Radar de Risco Preditivo
+│       └── erro.html                 # Página personalizada para códigos de erro HTTP (400, 404, 500, etc.)
 ├── context/
-│   └── DEV-INSTRUCTIONS.md           # Documentacao tecnica e diretrizes do projeto
+│   └── DEV-INSTRUCTIONS.md           # Documentação técnica e diretrizes do projeto
 ├── instance/
 │   └── monitoramento.db              # Banco SQLite gerado localmente pelo init_db.py
-├── tests/
-│   └── test_aplicacao.py             # Suite automatizada de testes (regras legais, parsers, rotas e seguranca)
-├── .gitattributes                    # Padronizacao de finais de linha (LF/CRLF) e arquivos binarios
-├── init_db.py                        # Script de criacao e carga inicial das normas e limites legais
+├── .env.example                      # Modelo de variáveis de ambiente (Flask, Alertas por E-mail e IA)
+├── .gitattributes                    # Padronização de finais de linha (LF/CRLF) e arquivos binários
+├── iniciar.bat                       # Atalho Windows para criar .venv, instalar dependências, iniciar DB e abrir o site
+├── init_db.py                        # Script de criação e carga inicial das normas e limites legais
 ├── run.py                            # Ponto de entrada do servidor Flask
-└── requirements.txt                  # Dependencias Python do projeto
+└── requirements.txt                  # Dependências Python do projeto
 ```
 
 ## Como executar localmente
 
 ### Pré-requisitos
 - Python 3.10 ou superior instalado
+
+### Inicialização rápida no Windows
+
+Para subir a aplicação automaticamente (criação de `.venv`, instalação de dependências, inicialização do banco e abertura do navegador), basta executar o arquivo `iniciar.bat` na raiz do projeto.
 
 ### Passo a passo (Windows PowerShell)
 
@@ -116,22 +140,29 @@ HACKATON/
 
 5. Acesse no navegador: `http://127.0.0.1:5000`
 
-### Executar a suíte de testes
-
-Para rodar os testes automatizados (regras legais, parsers Excel/PDF, dashboard, cabeçalhos de segurança, CSP e tratamento de erros):
-
-```powershell
-python -m unittest discover -s tests -v
-```
-
 ### Variáveis de ambiente opcionais (`.env`)
 
-Você pode criar um arquivo `.env` na raiz do projeto (ignorado pelo Git) para personalizar o ambiente:
+Você pode criar um arquivo `.env` na raiz do projeto (ignorado pelo Git, usando `.env.example` como referência) para personalizar o ambiente, ativar o envio real de alertas por e-mail e habilitar o Assistente de Inteligência Artificial:
 
 ```env
 SECRET_KEY=sua-chave-secreta-aqui
 FLASK_DEBUG=true
 SESSION_COOKIE_SECURE=false
+
+# Alertas por E-mail (auto | smtp | resend | brevo | simulacao)
+EMAIL_PROVIDER=auto
+ALERTA_EMAIL_REMETENTE=seu-email@gmail.com
+ALERTA_EMAIL_DESTINATARIOS=destino@empresa.com
+ALERTA_EMAIL_AUTO=false
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=seu-email@gmail.com
+SMTP_PASSWORD=sua-senha-de-app
+
+# Inteligência Artificial (auto | gemini | groq | openai)
+IA_PROVIDER=auto
+GEMINI_API_KEY=sua-chave-gemini
+GEMINI_MODEL=gemini-4-hydrogen
 ```
 
 ## Licença

@@ -61,6 +61,23 @@
                     <span class="sm:hidden">Dashboard</span>
                     <span class="hidden sm:inline">Dashboard Ambiental</span>
                 </a>
+                <a href="{{ url_for('tendencias.tendencias') }}"
+                   class="nav-segment-item flex-1 md:flex-none justify-center {% if request.endpoint == 'tendencias.tendencias' %}active{% endif %}">
+                    <svg class="shrink-0" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/>
+                        <polyline points="16 7 22 7 22 13"/>
+                    </svg>
+                    <span class="sm:hidden">Previsões</span>
+                    <span class="hidden sm:inline">Tendências</span>
+                </a>
+                <a href="{{ url_for('ia.assistente_ia') }}"
+                   class="nav-segment-item flex-1 md:flex-none justify-center {% if request.endpoint == 'ia.assistente_ia' %}active{% endif %}">
+                    <svg class="shrink-0" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"/>
+                    </svg>
+                    <span class="sm:hidden">IA</span>
+                    <span class="hidden sm:inline">Assistente IA</span>
+                </a>
             </nav>
         </div>
     </header>

@@ -75,6 +75,7 @@
                     {% endfor %}
                 {% endif %}
             </div>
+            {% include '_alerta_email_panel.html' %}
             {% endif %}
         </div>
     </div>
@@ -138,6 +139,8 @@
     </div>
     {% endif %}
 
+    {% include '_parecer_preliminar.html' %}
+
     {{ tabela_eficiencias(resultado.eficiencias, mostrar_mes=true, titulo='Eficiência Operacional da ETE (P1 Bruto vs P2 Tratado)') }}
     {{ tabela_impactos_rio(resultado.impactos_rio, 'tabela-rio-resultado', mostrar_mes=true) }}
     {{ tabela_medicoes_p2(resultado.medicoes_p2, 'tabela-medicoes-p2-resultado', mostrar_mes=true) }}
@@ -194,6 +197,8 @@
         </div>
         {% endif %}
     </div>
+
+    {% include '_parecer_preliminar.html' %}
 
     {{ tabela_eficiencias(eficiencias, mostrar_mes=false) }}
     {{ tabela_impactos_rio(impactos_rio, 'tabela-rio-salvo', mostrar_mes=false) }}

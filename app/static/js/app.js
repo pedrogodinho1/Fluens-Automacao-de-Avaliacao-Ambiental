@@ -8,8 +8,8 @@ document.addEventListener('DOMContentLoaded', function () {
     initUploadSubmitFeedback();
 
     /**
-     * Exibe dialogo de confirmacao de forma segura via atributo data-confirm,
-     * evitando interpolacao de dados do servidor em handlers inline (XSS).
+     * Exibe diálogo de confirmação de forma segura via atributo data-confirm,
+     * evitando interpolação de dados do servidor em handlers inline (XSS).
      */
     function initConfirmForms() {
         document.addEventListener('submit', function (e) {
@@ -33,7 +33,7 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             sessionStorage.setItem(chave, valor);
         } catch (_err) {
-            // Ignora indisponibilidade de sessionStorage
+            return;
         }
     }
 
@@ -41,13 +41,13 @@ document.addEventListener('DOMContentLoaded', function () {
         try {
             sessionStorage.removeItem(chave);
         } catch (_err) {
-            // Ignora indisponibilidade de sessionStorage
+            return;
         }
     }
 
     /**
-     * Controla o overlay de carregamento durante navegacao entre paginas,
-     * envio de formularios e atualizacoes dinamicas via API.
+     * Controla o overlay de carregamento durante navegação entre páginas,
+     * envio de formulários e atualizações dinâmicas via API.
      */
     function initPageLoader() {
         const overlay = document.getElementById('page-loader');
@@ -124,8 +124,8 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     /**
-     * Configura uma area de upload com suporte a drag-and-drop, pre-visualizacao
-     * de nome e tamanho do arquivo e preservacao do arquivo caso o seletor seja cancelado.
+     * Configura uma área de upload com suporte a drag-and-drop, pré-visualização
+     * de nome e tamanho do arquivo e preservação do arquivo caso o seletor seja cancelado.
      */
     function initDropzone(inputId, dropzoneId, cardId, nameId, sizeId, clearBtnId) {
         const input = document.getElementById(inputId);
@@ -217,7 +217,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     /**
-     * Inicializa busca rapida nas tabelas que possuem o atributo data-table-filter.
+     * Inicializa busca rápida nas tabelas que possuem o atributo data-table-filter.
      */
     function initTableFilters() {
         document.querySelectorAll('[data-table-filter]').forEach(function (input) {
@@ -241,7 +241,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     /**
-     * Permite fechar alertas flash (com remocao suave) e alertas inline via data-dismiss-target.
+     * Permite fechar alertas flash (com remoção suave) e alertas inline via data-dismiss-target.
      */
     function initFlashAlerts() {
         document.querySelectorAll('[data-flash-dismiss]').forEach(function (btn) {
@@ -265,8 +265,8 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     /**
-     * Desabilita o botao de envio e exibe indicador de processamento para evitar cliques duplicados.
-     * Reabilita automaticamente ao voltar pelo historico do navegador (bfcache).
+     * Desabilita o botão de envio e exibe indicador de processamento para evitar cliques duplicados.
+     * Reabilita automaticamente ao voltar pelo histórico do navegador (bfcache).
      */
     function initUploadSubmitFeedback() {
         const forms = document.querySelectorAll('form[data-upload-form]');

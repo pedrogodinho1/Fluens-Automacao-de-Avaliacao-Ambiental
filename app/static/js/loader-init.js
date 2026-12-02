@@ -13,6 +13,6 @@
             }
         }
     } catch (_err) {
-        // Ignora bloqueios de sessionStorage em modos de privacidade estritos
+        // Ignora bloqueios de sessionStorage em modos de privacidade restritos
     }
 })();

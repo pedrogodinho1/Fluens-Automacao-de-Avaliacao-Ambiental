@@ -1,0 +1,173 @@
+{% set parecer = obter_parecer_preliminar(
+    laudo=laudo if laudo is defined else none,
+    medicoes_p2=medicoes_p2 if medicoes_p2 is defined else none,
+    eficiencias=eficiencias if eficiencias is defined else none,
+    alertas=alertas if alertas is defined else none,
+    impactos_rio=impactos_rio if impactos_rio is defined else none,
+    data_emissao=data_emissao if data_emissao is defined else none,
+    resultado=resultado if resultado is defined else none
+) %}
+
+{% if parecer %}
+<div class="station-card">
+    <div class="station-card-header">
+        <div class="flex flex-wrap items-center gap-2">
+            <span class="stamp-badge stamp-info">PARECER PRELIMINAR AUTOMÁTICO</span>
+            <span class="stamp-badge {{ parecer.badge_classe }}">{{ parecer.status_geral }}</span>
+        </div>
+        <span class="text-[11px] font-mono text-slate-500">
+            {{ parecer_ia_config.provedor_rotulo }}
+        </span>
+    </div>
+
+    <div class="p-5 sm:p-6 space-y-5">
+        <div class="rounded-lg border border-slate-200 bg-slate-50/80 p-4">
+            <div class="text-[11px] font-mono uppercase tracking-wider text-[#971E84] font-semibold mb-1.5">
+                Síntese Executiva - {{ parecer.titulo_escopo }}
+            </div>
+            <p class="text-sm text-slate-800 leading-relaxed">
+                {{ parecer.sintese_executiva }}
+            </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+            <div class="rounded-lg border border-slate-200 bg-white p-4 space-y-1.5">
+                <div class="text-[11px] font-mono uppercase tracking-wider text-slate-500 font-semibold">
+                    1. Efluente Tratado (P2)
+                </div>
+                <p class="text-xs text-slate-700 leading-relaxed">
+                    {{ parecer.analise_p2 }}
+                </p>
+            </div>
+
+            <div class="rounded-lg border border-slate-200 bg-white p-4 space-y-1.5">
+                <div class="text-[11px] font-mono uppercase tracking-wider text-slate-500 font-semibold">
+                    2. Eficiência da ETE (P1 vs P2)
+                </div>
+                <p class="text-xs text-slate-700 leading-relaxed">
+                    {{ parecer.analise_eficiencia }}
+                </p>
+            </div>
+
+            <div class="rounded-lg border border-slate-200 bg-white p-4 space-y-1.5">
+                <div class="text-[11px] font-mono uppercase tracking-wider text-slate-500 font-semibold">
+                    3. Rio Piracicaba (P3 vs P4)
+                </div>
+                <p class="text-xs text-slate-700 leading-relaxed">
+                    {{ parecer.analise_rio }}
+                </p>
+            </div>
+        </div>
+
+        <div class="space-y-2.5">
+            <div class="text-[11px] font-mono uppercase tracking-wider text-slate-600 font-semibold">
+                Recomendações Técnicas e Plano de Ação Preliminar
+            </div>
+            <div class="space-y-2">
+                {% for rec in parecer.recomendacoes %}
+                <div class="rounded-lg border border-slate-200 bg-slate-50/50 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-start gap-2.5">
+                    {% if rec.prioridade == 'ALTA' %}
+                    <span class="stamp-badge stamp-violacao text-[10px] shrink-0 self-start">ALTA</span>
+                    {% elif rec.prioridade == 'MEDIA' %}
+                    <span class="stamp-badge stamp-atencao text-[10px] shrink-0 self-start">MÉDIA</span>
+                    {% else %}
+                    <span class="stamp-badge stamp-conforme text-[10px] shrink-0 self-start">ROTINA</span>
+                    {% endif %}
+                    <div class="text-xs text-slate-700 leading-relaxed">
+                        <strong class="text-slate-900">{{ rec.area }}:</strong> {{ rec.acao }}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        {% if parecer.campanhas_resumo %}
+        <div class="space-y-2 pt-2 border-t border-slate-100">
+            <div class="text-[11px] font-mono uppercase tracking-wider text-slate-500 font-semibold">
+                Diagnóstico por Campanha Processada
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {% for c in parecer.campanhas_resumo %}
+                <div class="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                        <div class="text-xs font-mono font-bold text-slate-800 truncate">
+                            {{ c.campanha_mes }} ({{ c.codigo_laudo }})
+                        </div>
+                        <div class="mt-1">
+                            <span class="stamp-badge {{ c.badge_classe }} text-[10px]">
+                                {{ c.nao_conformes_p2 }} P2 | {{ c.alertas_rio }} Rio
+                            </span>
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-1.5 shrink-0">
+                        <a href="{{ url_for('parecer.baixar_parecer_txt', codigo_laudo=c.codigo_laudo) }}"
+                           download
+                           class="btn-industrial-secondary text-[11px] py-1 px-2.5">
+                            <span>.TXT</span>
+                        </a>
+                        <a href="{{ url_for('ver_relatorio', codigo_laudo=c.codigo_laudo) }}"
+                           class="btn-industrial-secondary text-[11px] py-1 px-2.5">
+                            <span>Abrir</span>
+                        </a>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+        {% endif %}
+
+        {% if parecer.parecer_ia %}
+        <div class="rounded-lg border border-[#f2cbe9] bg-[#fdf5fb] p-4 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-mono uppercase tracking-wider text-[#971E84] font-bold">
+                    Análise Narrativa Complementar (IA - {{ parecer.parecer_ia.modelo }})
+                </span>
+                <span class="text-[10px] font-mono text-slate-500">
+                    Gerado em {{ parecer.parecer_ia.gerado_em }}
+                </span>
+            </div>
+            <div class="text-xs text-slate-800 leading-relaxed whitespace-pre-line">
+                {{ parecer.parecer_ia.texto }}
+            </div>
+        </div>
+        {% endif %}
+
+        <div class="pt-3 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <p class="text-[11px] text-slate-500 leading-snug max-w-2xl">
+                {{ parecer.nota_responsabilidade }}
+            </p>
+
+            {% if parecer.escopo == 'laudo' %}
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+                <a href="{{ url_for('parecer.baixar_parecer_txt', codigo_laudo=parecer.codigo_laudo) }}"
+                   download
+                   class="btn-industrial-secondary">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                        <polyline points="14 2 14 8 20 8"/>
+                        <line x1="16" y1="13" x2="8" y2="13"/>
+                        <line x1="16" y1="17" x2="8" y2="17"/>
+                    </svg>
+                    <span>Baixar Parecer (.txt)</span>
+                </a>
+
+                <a href="{{ url_for('ia.assistente_ia', campanha=parecer.codigo_laudo) }}"
+                   class="btn-industrial-secondary">
+                    <span>Perguntar à IA</span>
+                </a>
+
+                {% if parecer_ia_config.ia_disponivel %}
+                <form action="{{ url_for('parecer.gerar_parecer_ia_rota', codigo_laudo=parecer.codigo_laudo) }}" method="POST" class="inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="origem" value="dashboard">
+                    <button type="submit" class="btn-industrial-primary">
+                        <span>{{ 'Regenerar com IA' if parecer.parecer_ia else 'Aprimorar com IA' }}</span>
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endif %}

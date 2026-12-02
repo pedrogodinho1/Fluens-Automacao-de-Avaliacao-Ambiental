@@ -1,5 +1,4 @@
 import hmac
-import math
 import os
 import re
 import secrets
@@ -17,10 +16,12 @@ from app.services import (
     excluir_laudo,
     limpar_todos_laudos,
 )
+from app.email_alerts import disparar_alertas_automaticos_importacao
+from app.utils import formatar_variacao_numerica, sanitizar_slug_arquivo
 
 
 def gerar_csrf_token() -> str:
-    """Gera ou recupera o token CSRF vinculado a sessao do navegador."""
+    """Gera ou recupera o token CSRF vinculado à sessão do navegador."""
     token = session.get('csrf_token')
     if not token:
         token = secrets.token_hex(32)
@@ -34,7 +35,7 @@ _REGEX_XML_INSEGURO = re.compile(rb'<!(?:DOCTYPE|ENTITY)\b', re.IGNORECASE)
 
 
 def _sanitizar_nome_arquivo(nome: str, fallback: str = 'arquivo') -> str:
-    """Remove componentes de caminho e caracteres de controle do nome de arquivo enviado."""
+    """Remove componentes de caminho e caracteres de controle do nome do arquivo enviado."""
     bruto = str(nome or '').replace('\\', '/')
     base = os.path.basename(bruto)
     limpo = re.sub(r'[\x00-\x1f\x7f]+', '', base).strip()
@@ -42,7 +43,7 @@ def _sanitizar_nome_arquivo(nome: str, fallback: str = 'arquivo') -> str:
 
 
 def validar_assinatura_arquivo(arquivo, tipo: str) -> bool:
-    """Confere magic bytes e estrutura interna (.xlsx seguro contra ZIP falso, zip-bomb e XXE)."""
+    """Confere magic bytes e estrutura interna (.xlsx protegido contra ZIP falso, zip-bomb e XXE)."""
     cabecalho = arquivo.stream.read(8)
     arquivo.stream.seek(0)
     if tipo == 'pdf':
@@ -101,33 +102,18 @@ def validar_assinatura_arquivo(arquivo, tipo: str) -> bool:
 
 @app.template_filter('formatar_delta')
 def formatar_delta_filtro(valor) -> str:
-    """Formata variacoes numericas com sinal preservando precisao para metais traco (ex: Hg 0.0002)."""
-    if valor is None or isinstance(valor, bool):
-        return '--'
-    try:
-        num = float(valor)
-    except (TypeError, ValueError):
-        return '--'
-    if not math.isfinite(num):
-        return '--'
-    if num == 0:
-        return '+0.00'
-    abs_num = abs(num)
-    if abs_num < 0.001:
-        return f"{num:+.4f}".rstrip('0').rstrip('.')
-    if abs_num < 0.01:
-        return f"{num:+.3f}"
-    return f"{num:+.2f}"
+    """Formata variações numéricas com sinal preservando precisão para metais-traço (ex.: Hg 0,0002)."""
+    return formatar_variacao_numerica(valor)
 
 
 @app.context_processor
 def injetar_csrf_token():
-    """Disponibiliza a funcao csrf_token() em todos os templates Jinja2."""
+    """Disponibiliza a função csrf_token() em todos os templates Jinja2."""
     return {'csrf_token': gerar_csrf_token}
 
 
 def _redirecionar_origem(origem: str):
-    """Redireciona de forma segura para uma rota interna permitida com base na origem do formulario."""
+    """Redireciona de forma segura para uma rota interna permitida conforme a origem do formulário."""
     if origem == 'dashboard':
         return redirect(url_for('dashboard'))
     if origem == 'importar_pdf':
@@ -137,7 +123,7 @@ def _redirecionar_origem(origem: str):
 
 @app.before_request
 def validar_csrf():
-    """Valida o token CSRF em requisicoes que alteram estado (POST/PUT/DELETE/PATCH)."""
+    """Valida o token CSRF em requisições que alteram estado (POST/PUT/DELETE/PATCH)."""
     if request.method not in ('POST', 'PUT', 'DELETE', 'PATCH'):
         return None
     token_sessao = session.get('csrf_token', '')
@@ -154,7 +140,7 @@ def validar_csrf():
 
 @app.after_request
 def aplicar_cabecalhos_seguranca(response):
-    """Adiciona cabecalhos HTTP de seguranca (CSP, clickjacking, MIME sniffing e controle de cache)."""
+    """Adiciona cabeçalhos HTTP de segurança (CSP, clickjacking, MIME sniffing e controle de cache)."""
     response.headers.setdefault('X-Content-Type-Options', 'nosniff')
     response.headers.setdefault('X-Frame-Options', 'DENY')
     response.headers.setdefault('Referrer-Policy', 'same-origin')
@@ -181,14 +167,14 @@ def aplicar_cabecalhos_seguranca(response):
 
 @app.route('/')
 def index():
-    """Exibe a pagina inicial de importacao de planilhas Excel e as campanhas da sessao."""
+    """Exibe a página inicial de importação de planilhas Excel e as campanhas da sessão."""
     campanhas = listar_laudos_sessao(ordem_desc=True)
     return render_template('index.html', campanhas=campanhas)
 
 
 @app.route('/importar', methods=['POST'])
 def importar():
-    """Valida a planilha Excel enviada, executa a analise ambiental e renderiza o parecer."""
+    """Valida a planilha Excel enviada, executa a análise ambiental e renderiza o parecer."""
     if 'arquivo' not in request.files:
         flash("Nenhum arquivo enviado. Selecione uma planilha Excel (.xlsx).", "error")
         return redirect(url_for('index'))
@@ -214,6 +200,7 @@ def importar():
     nome_seguro = _sanitizar_nome_arquivo(arquivo.filename, fallback='planilha.xlsx')
     try:
         resultado = importar_relatorio_excel(arquivo, nome_arquivo=nome_seguro)
+        disparar_alertas_automaticos_importacao(resultado)
         return render_template('relatorio.html', resultado=resultado)
     except ValueError as e:
         flash(f"Não foi possível processar a planilha: {e}", "error")
@@ -251,6 +238,7 @@ def importar_pdf():
     nome_seguro = _sanitizar_nome_arquivo(arquivo.filename, fallback='laudo.pdf')
     try:
         resultado = importar_relatorio_pdf(arquivo, nome_arquivo=nome_seguro)
+        disparar_alertas_automaticos_importacao(resultado)
         return render_template('relatorio.html', resultado=resultado)
     except ValueError as e:
         flash(f"Não foi possível processar o laudo em PDF: {e}", "error")
@@ -263,7 +251,7 @@ def importar_pdf():
 
 @app.route('/dashboard')
 def dashboard():
-    """Exibe o Dashboard Ambiental consolidado com KPIs, graficos dinamicos e alertas."""
+    """Exibe o Dashboard Ambiental consolidado com KPIs, gráficos dinâmicos e alertas."""
     campanha = request.args.get('campanha', 'todas')
     parametro = request.args.get('parametro', '')
     dados = obter_dados_dashboard(campanha_filtro=campanha, parametro_filtro=parametro)
@@ -272,7 +260,7 @@ def dashboard():
 
 @app.route('/api/dashboard')
 def api_dashboard():
-    """Endpoint JSON para atualizacao interativa dos filtros e graficos no Dashboard."""
+    """Endpoint JSON para atualização interativa dos filtros e gráficos no Dashboard."""
     campanha = request.args.get('campanha', 'todas')
     parametro = request.args.get('parametro', '')
     dados = obter_dados_dashboard(campanha_filtro=campanha, parametro_filtro=parametro)
@@ -281,13 +269,13 @@ def api_dashboard():
 
 @app.route('/relatorio/<path:codigo_laudo>/pdf')
 def baixar_relatorio_pdf(codigo_laudo):
-    """Gera o relatorio tecnico em PDF na memoria via xhtml2pdf e entrega para download."""
+    """Gera o relatório técnico em PDF na memória via xhtml2pdf e entrega para download."""
     try:
         contexto = obter_contexto_relatorio(codigo_laudo)
         pdf_buffer = gerar_pdf_relatorio(contexto)
 
         data_str = contexto['laudo'].data_coleta.strftime('%Y%m%d')
-        codigo_seguro = re.sub(r'[^A-Za-z0-9._-]', '_', codigo_laudo).strip('._') or 'laudo'
+        codigo_seguro = sanitizar_slug_arquivo(codigo_laudo, fallback='laudo')
         nome_arquivo = f"relatorio_efluentes_{codigo_seguro}_{data_str}.pdf"
 
         return send_file(
@@ -306,14 +294,14 @@ def baixar_relatorio_pdf(codigo_laudo):
 
 @app.route('/relatorio/<path:codigo_laudo>')
 def ver_relatorio(codigo_laudo):
-    """Carrega os dados de uma campanha ja gravada na sessao e exibe o parecer em HTML."""
+    """Carrega os dados de uma campanha já gravada na sessão e exibe o parecer em HTML."""
     contexto = obter_contexto_relatorio(codigo_laudo)
     return render_template('relatorio.html', **contexto)
 
 
 @app.route('/laudo/<path:codigo_laudo>/excluir', methods=['POST'])
 def excluir_laudo_rota(codigo_laudo):
-    """Exclui uma campanha especifica da sessao atual."""
+    """Exclui uma campanha específica da sessão atual."""
     origem = request.form.get('origem', 'index')
     try:
         removido = excluir_laudo(codigo_laudo)
@@ -330,7 +318,7 @@ def excluir_laudo_rota(codigo_laudo):
 
 @app.route('/laudos/limpar', methods=['POST'])
 def limpar_laudos_rota():
-    """Limpa todos os laudos importados da sessao, preservando normas e parametros de referencia."""
+    """Limpa todos os laudos importados da sessão, preservando normas e parâmetros de referência."""
     origem = request.form.get('origem', 'index')
     try:
         total = limpar_todos_laudos()
@@ -347,7 +335,7 @@ def limpar_laudos_rota():
 
 @app.errorhandler(413)
 def arquivo_muito_grande(_error):
-    """Trata uploads acima do limite configurado de 16 MB com retorno amigavel."""
+    """Trata uploads acima do limite configurado de 16 MB com retorno amigável."""
     mensagem = "O arquivo enviado excede o limite máximo permitido de 16 MB."
     if request.path.startswith('/api/'):
         return jsonify({'erro': mensagem}), 413
@@ -371,7 +359,7 @@ _MENSAGENS_API_HTTP = {
 
 @app.errorhandler(HTTPException)
 def erro_http_generico(error: HTTPException):
-    """Exibe erro.html com o codigo HTTP correspondente (ou JSON na API) para qualquer HTTPException."""
+    """Exibe erro.html com o código HTTP correspondente (ou JSON na API) para qualquer HTTPException."""
     codigo = error.code or 500
     if codigo >= 500:
         app.logger.exception("Erro HTTP %s: %s", codigo, error)
@@ -387,7 +375,7 @@ def erro_http_generico(error: HTTPException):
 
 @app.errorhandler(500)
 def erro_interno_servidor(error):
-    """Registra falhas internas inesperadas no log e exibe tela amigavel de erro 500."""
+    """Registra falhas internas inesperadas no log e exibe tela amigável de erro 500."""
     app.logger.exception("Erro interno não tratado: %s", error)
     if request.path.startswith('/api/'):
         return jsonify({'erro': _MENSAGENS_API_HTTP[500]}), 500

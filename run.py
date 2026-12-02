@@ -1,4 +1,4 @@
-# Inicia o servidor local (controle o modo debug pela variavel FLASK_DEBUG no .env)
+# Inicia o servidor local (controle o modo debug pela variável FLASK_DEBUG no .env)
 import os
 from app import app
 

@@ -28,7 +28,6 @@
             line-height: 1.35;
         }
 
-        /* Cabecalho Principal */
         .header-table {
             width: 100%;
             border-bottom: 2px solid #971E84;
@@ -50,7 +49,6 @@
             margin: 2px 0 0 0;
         }
 
-        /* Blocos e Secoes */
         .section-title {
             font-size: 10.5pt;
             font-weight: bold;
@@ -61,7 +59,6 @@
             margin-bottom: 6px;
         }
 
-        /* Tabela de Metadados */
         .meta-table {
             width: 100%;
             background-color: #f8fafc;
@@ -85,7 +82,6 @@
             width: 32%;
         }
 
-        /* Tabelas de Dados */
         .data-table {
             width: 100%;
             margin-top: 4px;
@@ -109,7 +105,6 @@
             border-bottom: 1px solid #e2e8f0;
         }
 
-        /* Alertas e Destaques */
         .alert-box {
             background-color: #fef2f2;
             border: 1px solid #fecaca;
@@ -131,7 +126,6 @@
             margin-bottom: 3px;
         }
 
-        /* Badges de Status */
         .badge-conforme {
             color: #166534;
             font-weight: bold;
@@ -169,7 +163,6 @@
 </head>
 <body>
 
-    <!-- Cabecalho Institucional -->
     <table class="header-table" cellpadding="0" cellspacing="0">
         <tr>
             <td>
@@ -186,7 +179,6 @@
         </tr>
     </table>
 
-    <!-- Metadados da Campanha -->
     <table class="meta-table" cellpadding="0" cellspacing="0">
         <tr>
             <td class="meta-label">Código do Laudo:</td>
@@ -208,7 +200,6 @@
         </tr>
     </table>
 
-    <!-- 1. Alertas de Nao Conformidade -->
     {% if alertas %}
     <div class="alert-box">
         <div class="alert-title">[ALERTA] NÃO CONFORMIDADES DETECTADAS (P2 - EFLUENTE TRATADO)</div>
@@ -220,7 +211,6 @@
     </div>
     {% endif %}
 
-    <!-- 2. Eficiencia de Remocao da ETE -->
     {% if eficiencias %}
     <div class="section-title">1. Eficiência de Tratamento da ETE (P1 Bruto vs P2 Tratado)</div>
     <table class="data-table" cellpadding="0" cellspacing="0">
@@ -255,7 +245,6 @@
     </table>
     {% endif %}
 
-    <!-- 3. Avaliacao do Corpo Receptor -->
     {% if impactos_rio %}
     <div class="section-title">2. Avaliação do Corpo Receptor: Rio Piracicaba (P3 Montante vs P4 Jusante)</div>
     <table class="data-table" cellpadding="0" cellspacing="0">
@@ -308,7 +297,6 @@
     </table>
     {% endif %}
 
-    <!-- 4. Medicoes Detalhadas no Efluente Tratado (P2) -->
     <div class="section-title">3. Resultados Analíticos no Efluente Tratado (Ponto P2)</div>
     <table class="data-table" cellpadding="0" cellspacing="0">
         <thead>
@@ -341,7 +329,6 @@
         </tbody>
     </table>
 
-    <!-- Rodape do Laudo -->
     <div class="footer-note">
         Legislações aplicadas: Resolução CONAMA nº 430/2011 (Art. 16), Decreto Estadual SP nº 8.468/1976 (Art. 18) e CONAMA nº 357/2005 (Classe 2).<br>
         Documento gerado eletronicamente em memória sem gravação temporária em disco.

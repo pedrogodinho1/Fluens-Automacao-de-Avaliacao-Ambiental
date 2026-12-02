@@ -1,4 +1,4 @@
-# Recria as tabelas de referencia no SQLite local e cadastra as leis e parametros padrao
+# Recria as tabelas de referência no SQLite local e cadastra as leis e parâmetros padrão
 from app.seed import garantir_banco_referencia
 
 

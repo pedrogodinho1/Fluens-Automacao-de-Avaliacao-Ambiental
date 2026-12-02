@@ -1,11 +1,11 @@
-"""Carga inicial das tabelas de referencia ambiental no SQLite (P1-P4, normas e limites legais)."""
+"""Carga inicial das tabelas de referência ambiental no SQLite (P1-P4, normas e limites legais)."""
 from sqlalchemy.exc import IntegrityError
 from app import app, db
 from app.models import PontoColeta, Legislacao, LimiteLegal
 
 
 def obter_pontos_coleta():
-    """Pontos de amostragem oficiais e sinonimos aceitos nas planilhas."""
+    """Pontos de amostragem oficiais e sinônimos aceitos nas planilhas."""
     return [
         PontoColeta(
             codigo="P1",
@@ -69,7 +69,7 @@ def obter_legislacoes():
 
 
 def obter_limites_legais():
-    """22 parametros quimicos e fisicos com limites legais e regras de eficiencia."""
+    """22 parâmetros químicos e físicos com limites legais e regras de eficiência."""
     return [
         LimiteLegal(
             parametro="pH",
@@ -479,7 +479,7 @@ def obter_limites_legais():
 
 
 def garantir_banco_referencia(recriar: bool = False, verboso: bool = False):
-    """Cria as tabelas de referencia no SQLite se ausentes e popula normas e parametros padrao."""
+    """Cria as tabelas de referência no SQLite se ausentes e popula normas e parâmetros padrão."""
     with app.app_context():
         if recriar:
             db.drop_all()
@@ -513,7 +513,7 @@ def garantir_banco_referencia(recriar: bool = False, verboso: bool = False):
                 if verboso:
                     print("\nBanco de dados populado e pronto como referência para leitura de laudos e emissão de relatórios!")
             except IntegrityError:
-                # Outro worker pode ter populado o banco de referencia simultaneamente
+                # Outro worker pode ter populado o banco de referência simultaneamente
                 db.session.rollback()
             except Exception:
                 db.session.rollback()

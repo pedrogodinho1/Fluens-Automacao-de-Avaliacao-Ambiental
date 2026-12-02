@@ -19,8 +19,8 @@ O objetivo do sistema é substituir o processo manual de conferência de laudos 
 ## 2. Stack Tecnológico e Dependências
 
 - **Linguagem:** Python 3.14
-- **Framework Web:** Flask (rotas modulares em `app/routes.py`)
-- **ORM, Banco de Referência e Sessão:** Flask-SQLAlchemy com SQLite (`instance/monitoramento.db`) para normas, pontos de coleta e limites legais; armazenamento em memória isolado por sessão (`_SESSOES_LAUDOS`) com limite LRU e expiração por TTL de 6 horas para campanhas importadas (zerado ao reiniciar o servidor)
+- **Framework Web:** Flask (rotas principais em `app/routes.py` e blueprints modulares para Alertas, Parecer, IA e Tendências)
+- **ORM, Banco de Referência e Sessão:** Flask-SQLAlchemy com SQLite (`instance/monitoramento.db`) para normas, pontos de coleta e limites legais; armazenamento em memória isolado por sessão (`SessaoStoreLRU` em `app/utils.py`) com limite LRU e expiração por TTL de 6 horas para campanhas importadas, chat de IA e cache de pareceres (zerado ao reiniciar o servidor)
 - **Processamento de Planilhas:** pandas e openpyxl
 - **Processamento e Leitura de PDF:** pypdf (7.1.1)
 - **Geração de Relatórios PDF:** xhtml2pdf
@@ -39,9 +39,9 @@ O objetivo do sistema é substituir o processo manual de conferência de laudos 
 - **Layout e Estética:**
   - Fundo em tom `#fafbfc` com grade blueprint técnica (`blueprint-grid`).
   - Ícone vetorial próprio (`app/static/images/icon.svg`, gota com pulso de telemetria) usado tanto no cabeçalho quanto como favicon.
-  - Navegação superior direta e minimalista com as abas lado a lado: **Relatório de Excel**, **Leitor de PDF** e **Dashboard Ambiental**.
+  - Navegação superior direta e minimalista com as abas lado a lado: **Relatório de Excel**, **Leitor de PDF**, **Dashboard Ambiental**, **Tendências** e **Assistente IA**.
   - Ícones vetoriais padronizados no padrão Lucide SVG com traço fino e elegante.
-  - Gráficos dinâmicos no Dashboard Ambiental via Chart.js.
+  - Gráficos dinâmicos no Dashboard Ambiental e na aba Tendências via Chart.js.
 
 ---
 
@@ -50,11 +50,20 @@ O objetivo do sistema é substituir o processo manual de conferência de laudos 
 ```text
 HACKATON/
 ├── app/
-│   ├── __init__.py                   # Inicialização do Flask, dotenv, limite de upload (16 MB) e SQLAlchemy
+│   ├── __init__.py                   # Inicialização do Flask, dotenv, limite de upload (16 MB), SQLAlchemy e blueprints
+│   ├── alertas_routes.py             # Blueprint de rotas e API JSON dos alertas por e-mail e pré-visualização
+│   ├── email_alerts.py               # Serviço de alertas por e-mail (SMTP, Resend, Brevo, Simulação e anexo PDF)
+│   ├── ia_routes.py                  # Blueprint da aba Assistente IA e endpoints JSON (chat e diagnóstico)
+│   ├── ia_service.py                 # Integração multi-provedor de IA (Gemini com fallback/cooldown, Groq e OpenAI)
 │   ├── models.py                     # Modelos relacionais do banco SQLite
+│   ├── parecer_routes.py             # Blueprint do parecer preliminar automático (download .txt, IA e API JSON)
+│   ├── parecer_service.py            # Motor técnico de parecer preliminar, plano de ação e narrativa complementar
 │   ├── routes.py                     # Rotas web (Excel, PDF, Dashboard, API JSON, exclusão, download e erros HTTP)
 │   ├── seed.py                       # Carga inicial e auto-inicialização das tabelas de referência
 │   ├── services.py                   # Regras de negócio, sessão em memória com TTL, parsers (Excel/PDF), dashboard e gerador PDF
+│   ├── tendencias_routes.py          # Blueprint da aba Tendências Históricas e Previsões (/tendencias e API JSON)
+│   ├── tendencias_service.py         # Regressão linear (OLS), intervalo de predição e Radar de Risco Preditivo
+│   ├── utils.py                      # Utilitários compartilhados (sessão LRU/TTL, rate limiter, env, logger e formatação)
 │   ├── static/
 │   │   ├── css/style.css             # Design system, grade blueprint, cards, tabelas e badges
 │   │   ├── images/
@@ -62,27 +71,34 @@ HACKATON/
 │   │   │   └── tubo-de-ensaio.png    # Ilustração exibida na página de erro
 │   │   └── js/
 │   │       ├── app.js                # Dropzones, filtros rápidos de tabela e feedback de envio
+│   │       ├── assistente_ia.js      # Chat interativo e diagnóstico executivo do Assistente IA
 │   │       ├── dashboard.js          # Lógica interativa do Dashboard Ambiental e gráficos Chart.js
 │   │       ├── loader-init.js        # Controle inicial/limpeza do overlay de carregamento
-│   │       └── tailwind-config.js    # Configuração do tema e tipografia do Tailwind CSS
+│   │       ├── tailwind-config.js    # Configuração do tema e tipografia do Tailwind CSS
+│   │       └── tendencias.js         # Filtros dinâmicos e gráficos Chart.js de tendências e previsões
 │   └── templates/
+│       ├── _alerta_email_panel.html  # Partial do painel de disparo e pré-visualização de alertas por e-mail
 │       ├── _head_assets.html         # Partial compartilhado de favicon, fontes e Tailwind CSS
 │       ├── _historico_laudos.html    # Partial compartilhado do histórico de campanhas da sessão
+│       ├── _parecer_preliminar.html  # Partial do parecer preliminar automático e plano de ação
 │       ├── _relatorio_macros.html    # Macros Jinja2 de badges e tabelas do parecer técnico
+│       ├── assistente_ia.html        # Aba Assistente IA Ambiental (chat técnico e diagnóstico executivo)
 │       ├── base.html                 # Layout base com barra de navegação compartilhada e rodapé centralizado
 │       ├── index.html                # Página de upload e leitura de planilhas Excel
 │       ├── importar_pdf.html         # Página dedicada à leitura automática de laudos PDF
 │       ├── dashboard.html            # Dashboard Ambiental com KPIs, filtros e gráficos Chart.js
+│       ├── email_alerta.html         # Template HTML responsivo dos e-mails de alerta ambiental
 │       ├── relatorio.html            # Parecer técnico completo e conformidade ambiental
 │       ├── relatorio_pdf.html        # Template estruturado para geração do PDF de auditoria
+│       ├── tendencias.html           # Aba Tendências Históricas, Previsões e Radar de Risco Preditivo
 │       └── erro.html                 # Página personalizada para erros HTTP com exibição dinâmica do código
 ├── context/
 │   └── DEV-INSTRUCTIONS.md           # Este guia de diretrizes e especificações
 ├── instance/
 │   └── monitoramento.db              # Base SQLite local com tabelas de referência legal
-├── tests/
-│   └── test_aplicacao.py             # Suíte automatizada de testes unitários e de integração
+├── .env.example                      # Modelo de variáveis opcionais (Flask, Alertas por E-mail e IA)
 ├── .gitattributes                    # Normalização de finais de linha (LF/CRLF) e binários
+├── iniciar.bat                       # Atalho Windows para criar .venv, instalar dependências e subir o servidor
 ├── init_db.py                        # Seed de pontos de coleta, legislações e 22 limites legais
 ├── run.py                            # Ponto de entrada para execução da aplicação Flask
 └── requirements.txt                  # Dependências do projeto
@@ -132,7 +148,15 @@ HACKATON/
 8. **`GET /relatorio/<codigo_laudo>/pdf`:**
    - Renderização em memória e download do laudo técnico oficial em formato PDF.
 9. **`POST /laudo/<codigo_laudo>/excluir` e `POST /laudos/limpar`:**
-   - Exclusão de uma campanha específica ou limpeza completa da sessão em memória, mantendo intactas as tabelas de normas e limites legais no SQLite.
+   - Exclusão de uma campanha específica ou limpeza completa da sessão em memória, invalidando caches de IA vinculados e mantendo intactas as tabelas de normas e limites legais no SQLite.
+10. **Alertas por E-mail (`POST /relatorio/<codigo_laudo>/enviar-alerta`, `POST /alertas/enviar`, `GET /relatorio/<codigo_laudo>/alerta-preview`, `POST /api/alertas/enviar`):**
+    - Pré-visualização e disparo manual ou automático de notificações ambientais via SMTP, Resend, Brevo ou Modo Simulação, com anexo opcional do PDF oficial e proteção contra Header Injection, CSRF e excesso de disparos (rate limit).
+11. **Parecer Preliminar Automático (`GET /relatorio/<codigo_laudo>/parecer-txt`, `POST /relatorio/<codigo_laudo>/parecer-ia`, `GET /api/relatorio/<codigo_laudo>/parecer`):**
+    - Diagnóstico técnico automático por campanha ou consolidado multi-campanha, exportação em `.txt`, API JSON e aprimoramento narrativo opcional via IA.
+12. **Assistente IA (`GET /assistente-ia`, `GET /api/ia/status`, `POST /api/ia/perguntar`, `POST /api/ia/diagnostico`, `POST /api/ia/limpar`):**
+    - Chat técnico isolado por sessão sobre os laudos importados e geração de diagnóstico executivo consolidado (Gemini com fallback/cooldown, Groq e OpenAI).
+13. **Tendências Históricas e Previsões (`GET /tendencias`, `GET /api/tendencias`):**
+    - Regressão linear (OLS), projeções (+1, +3 ou +6 meses) com faixa de predição (~80%), gráficos interativos em Chart.js e Radar de Risco Preditivo.
 
 ---
 
@@ -151,10 +175,11 @@ HACKATON/
   - Dashboard Ambiental consolidado com filtros dinâmicos, gráficos Chart.js (conformidade, eficiência histórica, Rio Piracicaba, série de parâmetro em P2 e ranking de não conformidades).
   - Sessão em memória para campanhas importadas (sem persistir estado entre reinicializações), exclusão/limpeza sincronizada, limite de upload (16 MB) e identidade visual própria com ícone SVG e favicon.
 
-- [ ] **Nível Avançado (Planejado):**
-  - Integração com Inteligência Artificial para parecer descritivo automatizado.
-  - Alertas automáticos via e-mail para parâmetros em não conformidade.
-  - Projeções de qualidade hídrica e modelos preditivos de vazão.
+- [x] **Nível Avançado (Concluído):**
+  - Parecer preliminar automático estruturado (com plano de ação priorizado por parâmetro, exportação `.txt` e API JSON) e aprimoramento narrativo via IA.
+  - Assistente de Inteligência Artificial multi-provedor (Google Gemini com fallback/cooldown, Groq AI e OpenAI) com chat técnico e diagnóstico executivo isolados por sessão.
+  - Alertas manuais e automáticos via e-mail (SMTP, Resend API, Brevo API e Modo Simulação) com pré-visualização HTML e anexo do laudo em PDF.
+  - Aba de Tendências Históricas e Previsões com regressão linear OLS, intervalo de predição (~80%) e Radar de Risco Preditivo para ETE e Rio Piracicaba.
 
 ---
 

@@ -19,7 +19,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /**
-     * Atualiza os cartoes de KPI e os paineis de alertas (P2 e Rio Piracicaba)
+     * Atualiza os cartões de KPI e os painéis de alertas (P2 e Rio Piracicaba)
      * com base nos dados filtrados retornados pela API.
      */
     function atualizarKpisEListas(dados) {
@@ -130,8 +130,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     /**
-     * Cria ou recria os cinco graficos do dashboard em Chart.js
-     * (conformidade em P2, eficiencia da ETE, comparativo do rio, serie historica e ranking).
+     * Cria ou recria os cinco gráficos do dashboard em Chart.js
+     * (conformidade em P2, eficiência da ETE, comparativo do rio, série histórica e ranking).
      */
     function renderizarGraficos(dados) {
         const g = dados.graficos;
@@ -465,8 +465,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     /**
      * Consulta a rota JSON do dashboard com os filtros selecionados
-     * e atualiza indicadores, listas e graficos sem recarregar a pagina.
-     * Cancela requisicoes anteriores em voo para evitar condicao de corrida.
+     * e atualiza indicadores, listas e gráficos sem recarregar a página.
+     * Cancela requisições anteriores em voo para evitar condição de corrida.
      */
     async function recarregarDashboard() {
         const campanha = document.getElementById('filtro-campanha').value;

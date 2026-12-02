@@ -1,0 +1,336 @@
+{% extends "base.html" %}
+
+{% block title %}Tendências Históricas e Previsões - ETE Evonik{% endblock %}
+
+{% block content %}
+<div class="space-y-8 py-2">
+
+    <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
+        <div class="max-w-2xl">
+            <div class="inline-flex items-center space-x-2 text-xs font-mono text-[#971E84] mb-2 font-semibold">
+                <span>MODELAGEM PREDITIVA</span>
+                <span class="text-slate-300">/</span>
+                <span class="text-slate-500 font-normal">TENDÊNCIAS E PREVISÕES</span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+                Tendências Históricas &amp; Previsões
+            </h1>
+            <p class="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                Regressão linear histórica (OLS), projeções futuras com faixa de confiança e radar de risco antecipado frente à CONAMA 430/2011, Decreto SP 8.468/1976 e CONAMA 357/2005.
+            </p>
+        </div>
+
+        {% if dados.possui_dados %}
+        <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-2.5 w-full lg:w-auto">
+            <div class="w-full sm:w-auto min-w-0">
+                <label for="tend-filtro-p2" class="block text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-1">
+                    Parâmetro (Efluente P2)
+                </label>
+                <select id="tend-filtro-p2" class="table-search-input w-full sm:w-auto max-w-full">
+                    {% for p in dados.filtros.parametros_p2 %}
+                    <option value="{{ p }}" {% if dados.filtros.parametro_p2_selecionado == p %}selected{% endif %}>
+                        {{ p }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            {% if dados.filtros.parametros_rio %}
+            <div class="w-full sm:w-auto min-w-0">
+                <label for="tend-filtro-rio" class="block text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-1">
+                    Parâmetro (Rio P4)
+                </label>
+                <select id="tend-filtro-rio" class="table-search-input w-full sm:w-auto max-w-full">
+                    {% for p in dados.filtros.parametros_rio %}
+                    <option value="{{ p }}" {% if dados.filtros.parametro_rio_selecionado == p %}selected{% endif %}>
+                        {{ p }}
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+
+            <div class="w-full sm:w-auto min-w-0">
+                <label for="tend-filtro-horizonte" class="block text-[10px] font-mono uppercase tracking-wider text-slate-500 mb-1">
+                    Horizonte de Previsão
+                </label>
+                <select id="tend-filtro-horizonte" class="table-search-input w-full sm:w-auto max-w-full">
+                    <option value="1" {% if dados.horizonte == 1 %}selected{% endif %}>+1 mês</option>
+                    <option value="3" {% if dados.horizonte == 3 %}selected{% endif %}>+3 meses</option>
+                    <option value="6" {% if dados.horizonte == 6 %}selected{% endif %}>+6 meses</option>
+                </select>
+            </div>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if not dados.possui_dados %}
+    <div class="station-card max-w-2xl">
+        <div class="station-card-body py-10 text-center">
+            <div class="w-12 h-12 mx-auto rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-[#971E84] mb-3">
+                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/>
+                    <polyline points="16 7 22 7 22 13"/>
+                </svg>
+            </div>
+            <h2 class="text-lg font-bold text-slate-900 mb-1.5">Nenhuma série histórica carregada</h2>
+            <p class="text-xs text-slate-500 max-w-md mx-auto mb-6 leading-relaxed">
+                Importe ao menos 2 campanhas mensais (por exemplo, uma planilha Excel multi-mês ou Excel + PDF juntos) para ativar regressões, projeções futuras e o radar de risco preditivo.
+            </p>
+            <div class="flex flex-wrap items-center justify-center gap-3">
+                <a href="{{ url_for('index') }}" class="btn-industrial-primary">Importar Planilha Excel</a>
+                <a href="{{ url_for('importar_pdf') }}" class="btn-industrial-secondary">Importar Laudo PDF</a>
+            </div>
+        </div>
+    </div>
+    {% else %}
+
+    <div id="tendencias-api-erro" class="hidden p-3.5 rounded-lg border bg-rose-50 border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-3" role="alert">
+        <div class="flex items-center space-x-2">
+            <span class="font-bold">[ERRO]</span>
+            <span id="tendencias-api-erro-texto">Não foi possível atualizar as previsões.</span>
+        </div>
+        <button type="button" data-dismiss-target="tendencias-api-erro" aria-label="Fechar alerta" class="p-1 rounded text-rose-500 hover:text-rose-800 hover:bg-rose-100 shrink-0">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+        </button>
+    </div>
+
+    {% if not dados.possui_tendencia %}
+    <div class="p-4 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs leading-relaxed">
+        <strong>Apenas 1 campanha carregada na sessão:</strong>
+        para calcular linhas de tendência, coeficiente R² e previsões futuras, importe ao menos <strong>2 campanhas mensais</strong> (você pode enviar uma planilha com múltiplos meses ou importar também um PDF de outro mês).
+    </div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="telemetry-card">
+            <span class="telemetry-label">Série Histórica</span>
+            <div id="kpi-tend-campanhas" class="telemetry-value text-slate-900">{{ dados.kpis.total_campanhas }}</div>
+            <div id="kpi-tend-horizonte" class="telemetry-subtext">
+                campanhas | projeção +{{ dados.horizonte }} {{ 'mês' if dados.horizonte == 1 else 'meses' }}
+            </div>
+        </div>
+
+        <div class="telemetry-card">
+            <span class="telemetry-label">Radar Preditivo</span>
+            <div id="kpi-tend-riscos" class="telemetry-value {% if dados.kpis.riscos_criticos > 0 %}text-rose-600{% elif dados.kpis.riscos_atencao > 0 %}text-amber-600{% else %}text-emerald-600{% endif %}">
+                {{ dados.kpis.riscos_criticos }}
+            </div>
+            <div id="kpi-tend-riscos-sub" class="telemetry-subtext">
+                crítico(s) | {{ dados.kpis.riscos_atencao }} em atenção
+            </div>
+        </div>
+
+        <div class="telemetry-card">
+            <span class="telemetry-label">Eficiência DBO Prevista</span>
+            <div id="kpi-tend-dbo" class="telemetry-value {% if dados.kpis.eficiencia_dbo_prevista is not none and dados.kpis.eficiencia_dbo_prevista < 60 %}text-rose-600{% else %}text-[#971E84]{% endif %}">
+                {% if dados.kpis.eficiencia_dbo_prevista is not none %}{{ "%.1f"|format(dados.kpis.eficiencia_dbo_prevista) }}%{% else %}--{% endif %}
+            </div>
+            <div id="kpi-tend-dbo-sub" class="telemetry-subtext">
+                em {{ dados.kpis.proximo_mes_label }} (meta &gt;= 60%)
+            </div>
+        </div>
+
+        <div class="telemetry-card">
+            <span class="telemetry-label">Tendência em P2</span>
+            <div id="kpi-tend-direcao" class="telemetry-value text-slate-900 text-xl">
+                {{ dados.kpis.parametro_p2_direcao }}
+            </div>
+            <div id="kpi-tend-slope" class="telemetry-subtext">
+                {% if dados.kpis.parametro_p2_slope is not none %}
+                    {{ dados.kpis.parametro_p2_slope|formatar_delta }} {{ dados.kpis.parametro_p2_unidade }}/mês | R² {{ "%.2f"|format(dados.kpis.parametro_p2_r2) }}
+                {% else %}
+                    aguardando 2+ campanhas
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    {% if dados.serie_p2 %}
+    <div class="station-card">
+        <div class="station-card-header">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="stamp-badge stamp-info">EFLUENTE TRATADO (P2)</span>
+                <h2 id="titulo-grafico-p2" class="text-sm font-bold text-slate-900">
+                    Tendência e Previsão: {{ dados.serie_p2.parametro }} ({{ dados.serie_p2.unidade }})
+                </h2>
+            </div>
+            <span id="badge-risco-p2" class="stamp-badge {{ dados.serie_p2.risco.badge_classe }}">
+                {{ dados.serie_p2.risco.nivel_risco }}
+            </span>
+        </div>
+
+        <div class="p-5 grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+            <div class="lg:col-span-2 space-y-3">
+                <div class="h-72 relative">
+                    <canvas id="grafico-tendencia-p2"></canvas>
+                </div>
+                <p id="texto-risco-p2" class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2.5 leading-relaxed">
+                    {{ dados.serie_p2.risco.mensagem }}
+                </p>
+            </div>
+
+            <div class="space-y-3">
+                <div class="text-[11px] font-mono uppercase tracking-wider text-slate-500 font-semibold">
+                    Projeção Mensal (Faixa ~80%)
+                </div>
+                <div class="overflow-x-auto border border-slate-200 rounded-lg">
+                    <table class="lab-table">
+                        <thead>
+                            <tr>
+                                <th>Mês</th>
+                                <th>Previsto</th>
+                                <th>Faixa</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tbody-previsao-p2">
+                            {% for row in dados.serie_p2.tabela_previsao %}
+                            <tr>
+                                <td class="font-mono font-semibold text-slate-800">{{ row.mes }}</td>
+                                <td class="font-mono font-bold text-[#971E84]">
+                                    {% if row.previsto is not none %}{{ row.previsto }} {{ dados.serie_p2.unidade }}{% else %}--{% endif %}
+                                </td>
+                                <td class="font-mono text-[11px] text-slate-500">
+                                    {% if row.inferior is not none and row.superior is not none %}
+                                        {{ row.inferior }} a {{ row.superior }}
+                                    {% else %}
+                                        --
+                                    {% endif %}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <p id="obs-amostra-p2" class="text-[11px] text-slate-500 font-mono leading-relaxed">
+                    {{ dados.serie_p2.regressao.observacao_amostra }}
+                </p>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="station-card">
+            <div class="station-card-header">
+                <div>
+                    <span class="stamp-badge stamp-info">EFICIÊNCIA DA ETE</span>
+                    <h2 class="text-sm font-bold text-slate-900 mt-1">
+                        Projeção de Remoção (DBO5,20, DQO e SST)
+                    </h2>
+                </div>
+                <span class="text-[11px] font-mono text-slate-500">Meta DBO &gt;= 60%</span>
+            </div>
+            <div class="p-5">
+                <div class="h-64 relative">
+                    <canvas id="grafico-tendencia-eficiencia"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <div class="station-card">
+            <div class="station-card-header">
+                <div>
+                    <span class="stamp-badge stamp-info">RIO PIRACICABA (P4)</span>
+                    <h2 id="titulo-grafico-rio" class="text-sm font-bold text-slate-900 mt-1">
+                        {% if dados.serie_rio %}
+                            Tendência em Jusante: {{ dados.serie_rio.parametro }} ({{ dados.serie_rio.unidade }})
+                        {% else %}
+                            Corpo Receptor (sem medições pareadas P3/P4)
+                        {% endif %}
+                    </h2>
+                </div>
+                {% if dados.serie_rio %}
+                <span id="badge-risco-rio" class="stamp-badge {{ dados.serie_rio.risco.badge_classe }}">
+                    {{ dados.serie_rio.risco.nivel_risco }}
+                </span>
+                {% endif %}
+            </div>
+            <div class="p-5 space-y-3">
+                <div class="h-64 relative">
+                    <canvas id="grafico-tendencia-rio"></canvas>
+                </div>
+                {% if dados.serie_rio %}
+                <p id="texto-risco-rio" class="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3.5 py-2 leading-relaxed">
+                    {{ dados.serie_rio.risco.mensagem }}
+                </p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="station-card">
+        <div class="station-card-header">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="stamp-badge stamp-info">RADAR DE RISCO PREDITIVO</span>
+                <span class="text-xs font-semibold text-slate-800">
+                    Priorização de Parâmetros para os Próximos Meses
+                </span>
+            </div>
+            <input
+                type="search"
+                data-table-filter="tabela-radar-riscos"
+                placeholder="Filtrar parâmetro ou risco..."
+                class="table-search-input w-full sm:w-64"
+            >
+        </div>
+
+        <div class="overflow-x-auto">
+            <table id="tabela-radar-riscos" class="lab-table">
+                <thead>
+                    <tr>
+                        <th>Escopo</th>
+                        <th>Parâmetro</th>
+                        <th>Último Real</th>
+                        <th>Próx. Previsto</th>
+                        <th>Tendência / Mês</th>
+                        <th>R²</th>
+                        <th>Limite Legal</th>
+                        <th>Risco Previsto</th>
+                    </tr>
+                </thead>
+                <tbody id="tbody-radar-riscos">
+                    {% if not dados.radar_riscos %}
+                    <tr>
+                        <td colspan="8" class="text-center text-slate-500 py-6 font-mono text-xs">
+                            Importe ao menos 2 campanhas mensais para gerar o Radar de Risco Preditivo.
+                        </td>
+                    </tr>
+                    {% else %}
+                    {% for r in dados.radar_riscos %}
+                    <tr data-searchable="true">
+                        <td class="text-slate-500 font-mono text-[11px]">{{ r.escopo }}</td>
+                        <td class="font-semibold text-slate-900">{{ r.parametro }}</td>
+                        <td class="font-mono text-slate-700">{{ r.ultimo_valor }} {{ r.unidade }}</td>
+                        <td class="font-mono font-bold text-[#971E84]">{{ r.proximo_previsto }} {{ r.unidade }}</td>
+                        <td class="font-mono text-slate-700">{{ r.direcao }} ({{ r.slope|formatar_delta }})</td>
+                        <td class="font-mono text-slate-500">{{ "%.2f"|format(r.r2) }}</td>
+                        <td class="font-mono text-slate-600">{{ r.limite_texto }}</td>
+                        <td>
+                            <span class="stamp-badge {{ r.badge_classe }}">
+                                {{ r.nivel_risco }}{% if r.mes_risco %} ({{ r.mes_risco }}){% endif %}
+                            </span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="tendencias-config"
+         class="hidden"
+         data-dados="{{ dados | tojson | forceescape }}"
+         data-api-url="{{ url_for('tendencias.api_tendencias') }}">
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+    <script src="{{ url_for('static', filename='js/tendencias.js', v='2') }}"></script>
+    {% endif %}
+
+</div>
+{% endblock %}

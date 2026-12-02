@@ -8,7 +8,7 @@ load_dotenv()
 
 app = Flask(__name__)
 
-# Guarda o SQLite dentro da pasta instance/ para nao versionar dados locais no git
+# Guarda o SQLite dentro da pasta instance/ para não versionar dados locais no git
 basedir = os.path.abspath(os.path.dirname(__file__))
 project_dir = os.path.dirname(basedir)
 instance_dir = os.path.join(project_dir, 'instance')
@@ -28,8 +28,16 @@ app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 db = SQLAlchemy(app)
 
-# Rotas, modelos e semente do banco de referencia precisam vir no final para evitar import circular
+# Rotas, modelos e semente do banco de referência precisam vir no final para evitar import circular
 from app import models, routes
+from app.alertas_routes import alertas_bp
+from app.ia_routes import ia_bp
+from app.parecer_routes import parecer_bp
+from app.tendencias_routes import tendencias_bp
 from app.seed import garantir_banco_referencia
 
+app.register_blueprint(alertas_bp)
+app.register_blueprint(ia_bp)
+app.register_blueprint(parecer_bp)
+app.register_blueprint(tendencias_bp)
 garantir_banco_referencia()

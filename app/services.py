@@ -1,13 +1,10 @@
 from collections import OrderedDict
 import io
 import re
-import secrets
-import threading
-import time
 from dataclasses import dataclass, field
 from datetime import datetime, date
 from types import SimpleNamespace
-from flask import abort, has_request_context, render_template, session
+from flask import abort, render_template
 import pandas as pd
 import pypdf
 from xhtml2pdf import pisa
@@ -16,6 +13,11 @@ from app.models import (
     PontoColeta,
     normalizar_texto,
     sanitizar_float,
+)
+from app.utils import (
+    SessaoStoreLRU,
+    gerar_rotulos_campanhas,
+    obter_id_sessao,
 )
 
 
@@ -28,9 +30,9 @@ _REGEX_LEITURA_NUMERICA = re.compile(
 def converter_numero_br(valor) -> tuple[float | None, str]:
     """
     Converte leituras laboratoriais para float e texto original.
-    Suporta formato brasileiro com separador de milhar ('1.200,50', '1.200.000'), decimal com virgula ('7,2'),
-    formato internacional ('1200.5'), notacao cientifica ('2,0e-4') e limites de quantificacao ('< 0,01' -> metade do LQ).
-    Ignora observacoes textuais com numeros misturados (ex: 'ND - LQ 0,05', 'SMWW 5210').
+    Suporta formato brasileiro com separador de milhar ('1.200,50', '1.200.000'), decimal com vírgula ('7,2'),
+    formato internacional ('1200.5'), notação científica ('2,0e-4') e limites de quantificação ('< 0,01' -> metade do LQ).
+    Ignora observações textuais com números misturados (ex.: 'ND - LQ 0,05', 'SMWW 5210').
     """
     if valor is None or isinstance(valor, bool):
         return None, "Sem Dados"
@@ -62,6 +64,7 @@ def converter_numero_br(valor) -> tuple[float | None, str]:
         exp_parte = num_parte[idx_exp:]
         num_parte = num_parte[:idx_exp]
 
+    # Desambigua separador de milhar e decimal nos formatos BR ('1.200,50') e internacional ('1,200.50')
     if ',' in num_parte and '.' in num_parte:
         if num_parte.rfind(',') > num_parte.rfind('.'):
             num_parte = num_parte.replace('.', '').replace(',', '.')
@@ -82,7 +85,7 @@ def converter_numero_br(valor) -> tuple[float | None, str]:
 
 
 def sanitizar_codigo_laudo(codigo: str, fallback: str = "LAUDO") -> str:
-    """Limpa o codigo do laudo removendo quebras, separadores de rota e caracteres inseguros para URL."""
+    """Limpa o código do laudo removendo quebras, separadores de rota e caracteres inseguros para URL."""
     texto = str(codigo or '').strip()
     texto = re.sub(r'[\r\n\t]+', ' ', texto)
     texto = re.sub(r'[/\\#?%]+', '-', texto)
@@ -96,7 +99,7 @@ def sanitizar_codigo_laudo(codigo: str, fallback: str = "LAUDO") -> str:
 
 @dataclass
 class MedicaoSessao:
-    """Representa uma medicao individual mantida em memoria durante a sessao do servidor."""
+    """Representa uma medição individual mantida em memória durante a sessão do servidor."""
     codigo_laudo: str
     data_coleta: date
     ponto_coleta: str
@@ -120,7 +123,7 @@ class MedicaoSessao:
 
 @dataclass
 class EficienciaSessao:
-    """Representa uma taxa de remocao (P1 vs P2) mantida em memoria na sessao atual."""
+    """Representa uma taxa de remoção (P1 vs P2) mantida em memória na sessão atual."""
     codigo_laudo: str
     data_referencia: date
     parametro: str
@@ -134,7 +137,7 @@ class EficienciaSessao:
 
 @dataclass
 class LaudoSessao:
-    """Agrupa os dados de uma campanha importada em memoria sem gravar estado no SQLite."""
+    """Agrupa os dados de uma campanha importada em memória sem gravar estado no SQLite."""
     codigo_laudo: str
     unidade_monitorada: str
     corpo_receptor: str
@@ -153,61 +156,43 @@ _TTL_SESSAO_SEGUNDOS = 6 * 3600
 _MAX_LINHAS_EXCEL = 50_000
 _MAX_PDF_PAGINAS = 100
 _MAX_PDF_TEXTO_CHARS = 2_000_000
-_SESSOES_LOCK = threading.RLock()
-_SESSOES_LAUDOS: OrderedDict[str, OrderedDict[str, LaudoSessao]] = OrderedDict()
-_SESSOES_ULTIMO_ACESSO: dict[str, float] = {}
+
+_SESSOES_STORE = SessaoStoreLRU(
+    fabrica_estado=OrderedDict,
+    max_sessoes=_MAX_SESSOES_ATIVAS,
+    ttl_segundos=_TTL_SESSAO_SEGUNDOS,
+)
+_SESSOES_LOCK = _SESSOES_STORE.lock
+_HOOKS_ALTERACAO_LAUDOS = []
 
 
-def _expurgar_sessoes_expiradas(agora: float | None = None) -> None:
-    """Remove sessoes inativas cujo TTL expirou para liberar memoria antes de eviccao LRU."""
-    instante = time.monotonic() if agora is None else agora
-    expiradas = [
-        sid for sid, ts in _SESSOES_ULTIMO_ACESSO.items()
-        if (instante - ts) > _TTL_SESSAO_SEGUNDOS
-    ]
-    for sid in expiradas:
-        _SESSOES_LAUDOS.pop(sid, None)
-        _SESSOES_ULTIMO_ACESSO.pop(sid, None)
+def registrar_hook_alteracao_laudos(callback) -> None:
+    """Registra callback notificado quando laudos da sessão são salvos, excluídos ou limpos."""
+    if callback not in _HOOKS_ALTERACAO_LAUDOS:
+        _HOOKS_ALTERACAO_LAUDOS.append(callback)
+
+
+def _notificar_alteracao_laudos(codigos: list[str] | None = None) -> None:
+    """Notifica caches dependentes (como o parecer narrativo de IA) para evitar dados obsoletos."""
+    for hook in list(_HOOKS_ALTERACAO_LAUDOS):
+        try:
+            hook(codigos)
+        except Exception:
+            pass
 
 
 def _obter_id_sessao(criar: bool = True) -> str | None:
-    """Identifica a sessao atual do navegador (ou '__cli__' fora de requisicao HTTP)."""
-    if has_request_context():
-        sid = session.get('sid')
-        if not sid:
-            if not criar:
-                return None
-            sid = secrets.token_hex(16)
-            session['sid'] = sid
-        return sid
-    return '__cli__'
+    """Alias interno para obter_id_sessao, mantendo compatibilidade com chamadas legadas."""
+    return obter_id_sessao(criar=criar)
 
 
 def _obter_armazenamento_sessao(criar: bool = False) -> OrderedDict[str, LaudoSessao] | None:
-    """Retorna o mapa de laudos isolado da sessao atual com expiracao por TTL e limite LRU."""
-    agora = time.monotonic()
-    _expurgar_sessoes_expiradas(agora)
-    sid = _obter_id_sessao(criar=criar)
-    if not sid:
-        return None
-    store = _SESSOES_LAUDOS.get(sid)
-    if store is None:
-        if not criar:
-            return None
-        store = OrderedDict()
-        _SESSOES_LAUDOS[sid] = store
-        _SESSOES_ULTIMO_ACESSO[sid] = agora
-        while len(_SESSOES_LAUDOS) > _MAX_SESSOES_ATIVAS:
-            sid_removido, _ = _SESSOES_LAUDOS.popitem(last=False)
-            _SESSOES_ULTIMO_ACESSO.pop(sid_removido, None)
-    else:
-        _SESSOES_LAUDOS.move_to_end(sid)
-        _SESSOES_ULTIMO_ACESSO[sid] = agora
-    return store
+    """Retorna o mapa de laudos isolado da sessão atual com expiração por TTL e limite LRU."""
+    return _SESSOES_STORE.obter(criar=criar)
 
 
 def _salvar_laudos_sessao(novos_laudos: dict[str, LaudoSessao]) -> None:
-    """Grava ou atualiza laudos na sessao atual de forma thread-safe e com limite de itens."""
+    """Grava ou atualiza laudos na sessão atual de forma thread-safe e invalida caches dependentes."""
     with _SESSOES_LOCK:
         store = _obter_armazenamento_sessao(criar=True)
         for codigo, laudo in novos_laudos.items():
@@ -215,10 +200,11 @@ def _salvar_laudos_sessao(novos_laudos: dict[str, LaudoSessao]) -> None:
             store.move_to_end(codigo)
         while len(store) > _MAX_LAUDOS_POR_SESSAO:
             store.popitem(last=False)
+    _notificar_alteracao_laudos(list(novos_laudos.keys()))
 
 
 def listar_laudos_sessao(ordem_desc: bool = True) -> list:
-    """Retorna as campanhas importadas na sessao atual ordenadas por data de coleta."""
+    """Retorna as campanhas importadas na sessão atual ordenadas por data de coleta."""
     with _SESSOES_LOCK:
         store = _obter_armazenamento_sessao(criar=False)
         if not store:
@@ -230,7 +216,7 @@ def listar_laudos_sessao(ordem_desc: bool = True) -> list:
         reverse=ordem_desc,
     )
 
-# Sinonimos para identificar nomes de colunas comuns em planilhas laboratoriais
+# Sinônimos para identificar nomes de colunas comuns em planilhas laboratoriais
 MAPA_COLUNAS_EXCEL = {
     'id_laudo': 'id_laudo',
     'codigo_laudo': 'id_laudo',
@@ -276,8 +262,8 @@ _ABAS_METADADOS_NORM = {
 
 def extrair_metadados_planilha(excel_file: pd.ExcelFile) -> dict:
     """
-    Busca abas auxiliares de metadados na planilha (ex: Metadados_Amostras) para
-    preencher laboratorio, unidade monitorada e corpo receptor automaticamente.
+    Busca abas auxiliares de metadados na planilha (ex.: Metadados_Amostras) para
+    preencher laboratório, unidade monitorada e corpo receptor automaticamente.
     """
     metadados = {
         'laboratorio': 'Laboratório Acreditado',
@@ -317,7 +303,7 @@ def extrair_metadados_planilha(excel_file: pd.ExcelFile) -> dict:
 
 
 def _aba_tem_colunas_obrigatorias(excel_file: pd.ExcelFile, nome_aba: str) -> bool:
-    """Verifica se a aba possui ao menos as colunas canonicas 'parametro' e 'resultado'."""
+    """Verifica se a aba possui ao menos as colunas canônicas 'parametro' e 'resultado'."""
     try:
         cols = pd.read_excel(excel_file, sheet_name=nome_aba, nrows=0).columns
         cols_canonicas = {
@@ -330,7 +316,7 @@ def _aba_tem_colunas_obrigatorias(excel_file: pd.ExcelFile, nome_aba: str) -> bo
 
 
 def selecionar_aba_dados(excel_file: pd.ExcelFile) -> str:
-    """Seleciona a aba principal de medicoes ignorando abas de metadados e validando cabecalhos."""
+    """Seleciona a aba principal de medições ignorando abas de metadados e validando cabeçalhos."""
     abas = excel_file.sheet_names
     preferenciais = ['dados_importacao', 'dados', 'medicoes', 'resultados', 'laudo', 'planilha1']
     for p in preferenciais:
@@ -355,7 +341,7 @@ def selecionar_aba_dados(excel_file: pd.ExcelFile) -> str:
 
 
 def _parsear_datas_excel(serie: pd.Series) -> pd.Series:
-    """Converte datas de planilhas priorizando ISO (YYYY-MM-DD) antes de DD/MM/YYYY sem inverter dia/mes."""
+    """Converte datas de planilhas priorizando ISO (YYYY-MM-DD) antes de DD/MM/YYYY sem inverter dia e mês."""
     formatos_ordenados = (
         '%Y-%m-%d',
         '%Y-%m-%d %H:%M:%S',
@@ -396,8 +382,8 @@ def _parsear_datas_excel(serie: pd.Series) -> pd.Series:
 
 def padronizar_dataframe_pandas(df: pd.DataFrame) -> pd.DataFrame:
     """
-    Normaliza os nomes das colunas via dicionario de sinonimos, consolida colunas duplicadas,
-    remove linhas sem parametro e resolve datas, mes de referencia e pontos P1 a P4.
+    Normaliza os nomes das colunas via dicionário de sinônimos, consolida colunas duplicadas,
+    remove linhas sem parâmetro e resolve datas, mês de referência e pontos P1 a P4.
     """
     df = df.dropna(how='all').copy()
     if len(df) > _MAX_LINHAS_EXCEL:
@@ -405,7 +391,7 @@ def padronizar_dataframe_pandas(df: pd.DataFrame) -> pd.DataFrame:
             f"A planilha excede o limite máximo de {_MAX_LINHAS_EXCEL:,} linhas por importação.".replace(',', '.')
         )
 
-    # Consolida colunas que mapeiam para o mesmo nome canonico (priorizando o nome exato)
+    # Consolida colunas que mapeiam para o mesmo nome canônico (priorizando o nome exato)
     colunas_consolidadas = {}
     prioridade_exata = {}
     for idx, col in enumerate(df.columns):
@@ -428,7 +414,7 @@ def padronizar_dataframe_pandas(df: pd.DataFrame) -> pd.DataFrame:
         if obrigatoria not in df.columns:
             raise ValueError(f"A planilha precisa ter a coluna '{obrigatoria}'.")
 
-    # Remove linhas de rodape/observacao onde a coluna parametro esta vazia
+    # Remove linhas de rodapé ou observação onde a coluna de parâmetro está vazia
     param_limpo = df['parametro'].map(lambda v: str(v).strip() if pd.notna(v) else '')
     df = df[param_limpo.ne('') & param_limpo.str.lower().ne('nan')].copy()
 
@@ -468,7 +454,7 @@ def padronizar_dataframe_pandas(df: pd.DataFrame) -> pd.DataFrame:
         mes_limpo = df['mes_referencia'].map(_formatar_mes_ref)
         df['mes_referencia'] = mes_limpo.fillna(mes_fallback).astype(str).str.strip()
 
-    # Resolve P1 a P4 usando tanto codigos diretos quanto sinonimos cadastrados em pontos_coleta
+    # Resolve P1 a P4 usando tanto códigos diretos quanto sinônimos cadastrados em pontos_coleta
     mapa_pontos = PontoColeta.montar_mapa_sinonimos()
     if 'codigo_ponto' in df.columns or 'ponto_coleta' in df.columns:
         serie_ponto = (
@@ -502,8 +488,8 @@ def calcular_eficiencias_campanha(
     mapa_regras: dict = None,
 ) -> tuple:
     """
-    Calcula a eficiencia ((P1 - P2) / P1) * 100 para parametros que tenham
-    medicao tanto no bruto quanto no tratado naquele mes.
+    Calcula a eficiência ((P1 - P2) / P1) * 100 para parâmetros que tenham
+    medição tanto no bruto quanto no tratado naquele mês.
     """
     eficiencias_dicts = []
     eficiencias_objs = []
@@ -524,7 +510,7 @@ def calcular_eficiencias_campanha(
 
         if v1 is not None and v2 is not None and v1 > 0 and v2 >= 0:
             regra_param = LimiteLegal.buscar_por_nome(nome_param, mapa_busca=mapa)
-            # So calcula remocao para parametros de carga (DBO, DQO, SST), nao para pH ou temperatura
+            # Só calcula remoção para parâmetros de carga (DBO, DQO, SST), não para pH ou temperatura
             if not regra_param or not regra_param.calcula_eficiencia:
                 continue
 
@@ -561,8 +547,8 @@ def calcular_eficiencias_campanha(
 def classificar_impacto_rio(regra, nome_param: str, v3: float, v4: float, unidade: str, v2: float = None) -> dict:
     """
     Avalia o impacto ambiental no Rio Piracicaba comparando Montante (P3) e Jusante (P4).
-    Verifica limites maximos e minimos do CONAMA 357/2005 (Classe 2), variacao termica
-    de 3 graus Celsius e elevacoes >= 20% (ou aporte com P3 = 0) atribuiveis ao lancamento da ETE.
+    Verifica limites máximos e mínimos do CONAMA 357/2005 (Classe 2), variação térmica
+    de 3 °C e elevações >= 20% (ou aporte com P3 = 0) atribuíveis ao lançamento da ETE.
     """
     v3_val = sanitizar_float(v3)
     v4_val = sanitizar_float(v4)
@@ -658,9 +644,9 @@ def classificar_impacto_rio(regra, nome_param: str, v3: float, v4: float, unidad
 
 def avaliar_impacto_corpo_receptor(df_mes: pd.DataFrame, mapa_regras: dict = None) -> list:
     """
-    Compara as concentracoes entre Montante (P3) e Jusante (P4) no rio.
+    Compara as concentrações entre Montante (P3) e Jusante (P4) no rio.
     Se P4 ultrapassar os limites do CONAMA 357 (Classe 2) ou subir de forma
-    expressiva apos o efluente tratado, gera um aviso de investigacao.
+    expressiva após o efluente tratado, gera um aviso de investigação.
     """
     impactos = []
     mapa = mapa_regras if mapa_regras is not None else LimiteLegal.montar_mapa_busca()
@@ -697,7 +683,7 @@ def avaliar_impacto_corpo_receptor(df_mes: pd.DataFrame, mapa_regras: dict = Non
 
 
 def _garantir_codigo_unico(codigo_candidato: str, sufixo: str, existentes: dict) -> str:
-    """Garante codigo unico respeitando o limite de 80 caracteres mesmo em caso de truncamento."""
+    """Garante código único respeitando o limite de 80 caracteres mesmo em caso de truncamento."""
     codigo = sanitizar_codigo_laudo(codigo_candidato, fallback=sanitizar_codigo_laudo(sufixo, fallback="CAMP-SESSAO"))
     if codigo not in existentes:
         return codigo
@@ -715,7 +701,7 @@ def _garantir_codigo_unico(codigo_candidato: str, sufixo: str, existentes: dict)
 
 def importar_relatorio_excel(origem_arquivo, nome_arquivo: str = "relatorio.xlsx") -> dict:
     """
-    Le a planilha Excel via pandas, valida as regras ambientais e salva na sessao em memoria.
+    Lê a planilha Excel via pandas, valida as regras ambientais e salva na sessão em memória.
     Aceita tanto caminho de arquivo em disco quanto o buffer vindo do upload HTTP.
     """
     try:
@@ -730,7 +716,7 @@ def importar_relatorio_excel(origem_arquivo, nome_arquivo: str = "relatorio.xlsx
 
     df = padronizar_dataframe_pandas(df_bruto)
 
-    # Pre-carrega o mapa de limites legais uma unica vez (evita consultas N+1 ao SQLite)
+    # Pré-carrega o mapa de limites legais uma única vez (evita consultas N+1 ao SQLite)
     mapa_regras = LimiteLegal.montar_mapa_busca()
     cache_regras = {}
 
@@ -768,7 +754,7 @@ def importar_relatorio_excel(origem_arquivo, nome_arquivo: str = "relatorio.xlsx
     novos_laudos = {}
     meses_ordenados = sorted(df['mes_referencia'].unique())
 
-    # Evita colisao quando a mesma planilha multi-mes repete o mesmo id_laudo em meses diferentes
+    # Evita colisão quando a mesma planilha multi-mês repete o mesmo id_laudo em meses diferentes
     codigos_brutos_por_mes = {}
     for mes in meses_ordenados:
         df_m = df[df['mes_referencia'] == mes]
@@ -823,7 +809,7 @@ def importar_relatorio_excel(origem_arquivo, nome_arquivo: str = "relatorio.xlsx
             norma_violada = None
             alerta_texto = None
 
-            # Avalia limites no Efluente Tratado (P2), incluindo eficiencia de remocao quando aplicavel
+            # Avalia limites no Efluente Tratado (P2), incluindo eficiência de remoção quando aplicável
             if ponto == 'P2' and regra_param:
                 ef_param = eficiencias_map.get(regra_param.parametro)
                 avaliacao = regra_param.avaliar_p2(val_num, eficiencia_pct=ef_param)
@@ -905,7 +891,7 @@ def importar_relatorio_excel(origem_arquivo, nome_arquivo: str = "relatorio.xlsx
 
 
 def _mapear_primeira_medicao(medicoes: list) -> dict:
-    """Mapeia cada parametro mantendo sempre a primeira medicao (alinhado ao iloc[0] da importacao)."""
+    """Mapeia cada parâmetro mantendo sempre a primeira medição (alinhado ao iloc[0] da importação)."""
     mapa = {}
     for m in medicoes:
         mapa.setdefault(m.parametro, m)
@@ -913,7 +899,7 @@ def _mapear_primeira_medicao(medicoes: list) -> dict:
 
 
 def _calcular_impactos_rio_medicoes(medicoes: list, mapa_regras: dict = None) -> list:
-    """Monta o comparativo de qualidade do Rio Piracicaba (P3 vs P4) a partir das medicoes de um laudo."""
+    """Monta o comparativo de qualidade do Rio Piracicaba (P3 vs P4) a partir das medições de um laudo."""
     mapa = mapa_regras if mapa_regras is not None else LimiteLegal.montar_mapa_busca()
     p2_map = _mapear_primeira_medicao([m for m in medicoes if m.ponto_coleta == 'P2'])
     p3_map = _mapear_primeira_medicao([m for m in medicoes if m.ponto_coleta == 'P3'])
@@ -936,8 +922,8 @@ def _calcular_impactos_rio_medicoes(medicoes: list, mapa_regras: dict = None) ->
 
 def obter_contexto_relatorio(codigo_laudo: str) -> dict:
     """
-    Recupera os dados completos de uma campanha carregada na sessao atual.
-    Reaproveitado tanto para a tela HTML quanto para a geracao do relatorio em PDF.
+    Recupera os dados completos de uma campanha carregada na sessão atual.
+    Reaproveitado tanto para a tela HTML quanto para a geração do relatório em PDF.
     """
     with _SESSOES_LOCK:
         store = _obter_armazenamento_sessao(criar=False)
@@ -959,18 +945,18 @@ def obter_contexto_relatorio(codigo_laudo: str) -> dict:
 
 
 def _link_callback_pdf_seguro(_uri, _rel):
-    """Bloqueia busca de recursos externos ou arquivos locais durante a renderizacao PDF (anti-SSRF/LFI)."""
+    """Bloqueia busca de recursos externos ou arquivos locais durante a renderização PDF (anti-SSRF/LFI)."""
     return ''
 
 
 def gerar_pdf_relatorio(dados_contexto: dict) -> io.BytesIO:
     """
     Renderiza o template HTML dedicado (relatorio_pdf.html) e converte em PDF usando xhtml2pdf.
-    Retorna um buffer em memoria io.BytesIO posicionado no inicio (seek 0), sem salvar arquivo no disco.
+    Retorna um buffer em memória io.BytesIO posicionado no início (seek 0), sem salvar arquivo no disco.
     Pronto para send_file no Flask ou anexo em disparos de e-mail.
     """
     html_conteudo = render_template('relatorio_pdf.html', **dados_contexto)
-    # Substitui caracteres que nao existem nas fontes core do xhtml2pdf (Helvetica)
+    # Substitui caracteres ausentes nas fontes core do xhtml2pdf (Helvetica)
     html_conteudo = (
         html_conteudo.replace('≥', '>=')
         .replace('≤', '<=')
@@ -1000,14 +986,14 @@ _REGEX_TEM_MEDICAO_PDF = re.compile(
 
 
 def _trecho_tem_medicoes(trecho: str) -> bool:
-    """Verifica se um bloco de texto extraido do PDF contem ao menos uma linha analitica com unidade e numero."""
+    """Verifica se um bloco de texto extraído do PDF contém ao menos uma linha analítica com unidade e número."""
     return bool(trecho and _REGEX_TEM_MEDICAO_PDF.search(trecho))
 
 
 def separar_secoes_pdf(texto_completo: str, textos_paginas: list) -> tuple:
     """
-    Localiza as secoes de Efluentes (P1/P2) e Corpo Receptor (P3/P4) pelos titulos
-    no texto completo, validando a presenca de medicoes para ignorar mencoes na capa.
+    Localiza as seções de Efluentes (P1/P2) e Corpo Receptor (P3/P4) pelos títulos
+    no texto completo, validando a presença de medições para ignorar menções na capa.
     """
     padrao_efluente = re.compile(
         r'(?:RESULTADOS?\s+DE\s+EFLUENTES?|EFLUENTES?\s*\(?P1|EFLUENTE\s+BRUTO[^\n]*TRATADO|P1\s*BRUTO[^\n]*P2)',
@@ -1021,7 +1007,7 @@ def separar_secoes_pdf(texto_completo: str, textos_paginas: list) -> tuple:
     efl_matches = list(padrao_efluente.finditer(texto_completo))
     rio_matches = list(padrao_rio.finditer(texto_completo))
 
-    # Prioriza pares onde ambas as secoes realmente possuem tabelas de medicoes (ignora mencoes na capa)
+    # Prioriza pares onde ambas as seções realmente possuem tabelas de medições (ignora menções na capa)
     if efl_matches and rio_matches:
         for me in efl_matches:
             for mr in rio_matches:
@@ -1061,7 +1047,7 @@ def _padronizar_unidade_pdf(unid: str) -> str:
 
 
 def _extrair_texto_pdf(origem_pdf) -> tuple[str, list[str]]:
-    """Abre o PDF via pypdf com protecoes contra senha, corrupcao e excesso de paginas/texto."""
+    """Abre o PDF via pypdf com proteções contra senha, corrupção e excesso de páginas ou texto."""
     try:
         reader = pypdf.PdfReader(origem_pdf)
     except (pypdf.errors.PdfReadError, KeyError, ValueError, TypeError, RecursionError, OverflowError) as exc:
@@ -1119,7 +1105,7 @@ def _extrair_texto_pdf(origem_pdf) -> tuple[str, list[str]]:
 
 
 def _montar_casador_parametros(todos_limites: list):
-    """Cria uma funcao de casamento por termo exato (nome, sinonimo ou simbolo) evitando colisao com 'u.pH'."""
+    """Cria uma função de casamento por termo exato (nome, sinônimo ou símbolo) evitando colisão com 'u.pH'."""
     limites_ordenados = sorted(todos_limites, key=lambda l: len(l.parametro), reverse=True)
     sinonimos_ordenados = []
     for regra in limites_ordenados:
@@ -1165,7 +1151,7 @@ def _criar_registro_medicao(
     unidade: str,
     avaliacao: dict | None = None,
 ) -> dict:
-    """Constroi um dicionario padronizado de medicao extraida de PDF."""
+    """Constrói um dicionário padronizado de medição extraída de PDF."""
     av = avaliacao or {}
     return {
         'codigo_laudo': codigo_laudo,
@@ -1185,7 +1171,7 @@ def _criar_registro_medicao(
 
 
 def _parsear_data_pdf(data_str: str) -> date:
-    """Converte string de data extraida de cabecalho PDF com fallback seguro para a data atual."""
+    """Converte string de data extraída de cabeçalho PDF com fallback seguro para a data atual."""
     if data_str and not any(ph in data_str.upper() for ph in ['DD/', 'AAAA', 'MM/']):
         for fmt in ('%d/%m/%Y', '%Y-%m-%d', '%d-%m-%Y'):
             try:
@@ -1223,7 +1209,7 @@ _QUEBRAS_PARAMETROS_PDF = (
 
 
 def _parsear_pdf_sistema(texto_completo: str, casar_limite_legal) -> tuple[dict, list, list, list]:
-    """Interpreta PDFs gerados pelo proprio sistema (relatorio_pdf.html) preservando P1 a P4."""
+    """Interpreta PDFs gerados pelo próprio sistema (relatorio_pdf.html) preservando os pontos P1 a P4."""
     prox_rotulo_sys = (
         r'(?=\s+(?:Código do Laudo|Mês Referência|Data da Coleta|Laboratório|Unidade|Corpo Receptor)\s*:|\r?\n|$)'
     )
@@ -1322,7 +1308,7 @@ def _parsear_pdf_sistema(texto_completo: str, casar_limite_legal) -> tuple[dict,
             ultima_consumida = i
             continue
 
-        # Controla linhas quebradas de avisos no rio (independente da palavra inicial da continuacao)
+        # Controla linhas quebradas de avisos no rio (independentemente da palavra inicial da continuação)
         if linha.startswith(('Aviso:', '- Aviso:', '• Aviso:')):
             em_aviso = True
             i += 1
@@ -1430,7 +1416,7 @@ def _parsear_pdf_sistema(texto_completo: str, casar_limite_legal) -> tuple[dict,
 
         i += 1
 
-    # Classifica impactos do rio apos ler P2 para incluir a concentracao tratada nos alertas de atencao
+    # Classifica impactos do rio após ler P2 para incluir a concentração tratada nos alertas de atenção
     p2_valores_sys = {}
     for m in medicoes_extraidas:
         if m['ponto_coleta'] == 'P2':
@@ -1511,7 +1497,7 @@ def _parsear_pdf_laboratorio(
         return linhas[-1] if linhas else ""
 
     t2_tratado = _unir_quebras(texto_efluentes)
-    # Ancora a busca na unidade + valores (execucao O(n) instantanea, imune a ReDoS)
+    # Ancora a busca na unidade + valores (execução O(n) instantânea, imune a ReDoS)
     regex_p1_p2 = re.compile(
         r'\s+(mg/L|u\.?pH|°C|mL/L|UNT)\s+((?:[<>]\s*)?[+-]?\d+(?:[.,]\d+)*)\s+((?:[<>]\s*)?[+-]?\d+(?:[.,]\d+)*)',
         re.IGNORECASE,
@@ -1598,7 +1584,7 @@ def _calcular_eficiencias_pdf(
     mes_referencia: str,
     eh_relatorio_sistema: bool,
 ) -> list:
-    """Calcula eficiencias P1 vs P2 para parametros de carga e reavalia metas legais na reimportacao."""
+    """Calcula eficiências P1 vs P2 para parâmetros de carga e reavalia metas legais na reimportação."""
     p1_map = {}
     p1_unid_map = {}
     p2_map = {}
@@ -1637,7 +1623,7 @@ def _calcular_eficiencias_pdf(
             'mes': mes_referencia
         })
 
-        # No modo de reimportacao do PDF do proprio sistema, reavalia P2 caso haja meta de eficiencia
+        # Na reimportação do PDF do próprio sistema, reavalia P2 caso haja meta de eficiência
         if eh_relatorio_sistema and regra.eficiencia_minima_pct is not None:
             for m in medicoes_extraidas:
                 if m['ponto_coleta'] == 'P2' and m['parametro'] == nome_oficial:
@@ -1670,9 +1656,9 @@ def _calcular_eficiencias_pdf(
 
 def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict:
     """
-    Extrai metadados e resultados analiticos (P1 a P4) de arquivos PDF via pypdf.
-    Identifica automaticamente tanto laudos laboratoriais quanto relatorios tecnicos
-    exportados pelo proprio sistema, recalculando eficiencias, conformidade e impacto no rio.
+    Extrai metadados e resultados analíticos (P1 a P4) de arquivos PDF via pypdf.
+    Identifica automaticamente tanto laudos laboratoriais quanto relatórios técnicos
+    exportados pelo próprio sistema, recalculando eficiências, conformidade e impacto no rio.
     """
     texto_completo, textos_paginas = _extrair_texto_pdf(origem_pdf)
     todos_limites = LimiteLegal.query.all()
@@ -1756,8 +1742,8 @@ def extrair_dados_pdf_laudo(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict
 
 def importar_relatorio_pdf(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict:
     """
-    Executa a leitura automatica do PDF e carrega a campanha na sessao em memoria,
-    substituindo eventual leitura anterior de mesmo codigo sem gravar estado em disco.
+    Executa a leitura automática do PDF e carrega a campanha na sessão em memória,
+    substituindo eventual leitura anterior de mesmo código sem gravar estado em disco.
     """
     dados = extrair_dados_pdf_laudo(origem_pdf, nome_arquivo)
     codigo_campanha = dados['codigo_laudo']
@@ -1817,8 +1803,8 @@ def importar_relatorio_pdf(origem_pdf, nome_arquivo: str = "laudo.pdf") -> dict:
 
 def obter_dados_dashboard(campanha_filtro: str = None, parametro_filtro: str = None) -> dict:
     """
-    Agrega os indicadores ambientais das campanhas carregadas na sessao em memoria
-    para alimentar o Dashboard Ambiental (KPIs, graficos dinamicos e painel de alertas).
+    Agrega os indicadores ambientais das campanhas carregadas na sessão em memória
+    para alimentar o Dashboard Ambiental (KPIs, gráficos dinâmicos e painel de alertas).
     """
     todos_laudos = listar_laudos_sessao(ordem_desc=False)
 
@@ -1983,14 +1969,8 @@ def obter_dados_dashboard(campanha_filtro: str = None, parametro_filtro: str = N
         validos = [v for v in valores if sanitizar_float(v) is not None]
         return round(sum(validos) / len(validos), 1) if validos else None
 
-    # As series temporais mantem todas as campanhas em ordem cronologica, mesmo com filtro ativo
-    contagem_meses = {}
-    for l in todos_laudos:
-        contagem_meses[l.campanha_mes] = contagem_meses.get(l.campanha_mes, 0) + 1
-    meses_labels = [
-        f"{l.campanha_mes} ({l.codigo_laudo})" if contagem_meses[l.campanha_mes] > 1 else l.campanha_mes
-        for l in todos_laudos
-    ]
+    # As séries temporais mantêm todas as campanhas em ordem cronológica, mesmo com filtro ativo
+    meses_labels = gerar_rotulos_campanhas(todos_laudos)
     series_eficiencia = {p: [] for p in params_eficiencia}
     for l in todos_laudos:
         ef_map = {e.parametro: sanitizar_float(e.eficiencia_percentual) for e in l.eficiencias}
@@ -2027,14 +2007,15 @@ def obter_dados_dashboard(campanha_filtro: str = None, parametro_filtro: str = N
         if not unidade_param_sel and m_p2:
             unidade_param_sel = m_p2.unidade
 
+    tem_limite_p2 = bool(regra_param_sel and not regra_param_sel.apenas_monitoramento_p2)
     evolucao_parametro_p2 = {
         'parametro': parametro_selecionado,
         'unidade': unidade_param_sel,
         'meses': meses_labels,
         'valores_p2': valores_p2_serie,
-        'limite_max_restritivo': regra_param_sel.limite_max_restritivo if regra_param_sel else None,
-        'limite_min_restritivo': regra_param_sel.limite_min_restritivo if regra_param_sel else None,
-        'limite_max_estrito': regra_param_sel.limite_max_estrito if regra_param_sel else False,
+        'limite_max_restritivo': regra_param_sel.limite_max_restritivo if tem_limite_p2 else None,
+        'limite_min_restritivo': regra_param_sel.limite_min_restritivo if tem_limite_p2 else None,
+        'limite_max_estrito': regra_param_sel.limite_max_estrito if tem_limite_p2 else False,
         'norma_restritiva': regra_param_sel.norma_mais_restritiva if regra_param_sel else 'Monitoramento',
     }
 
@@ -2097,20 +2078,25 @@ def obter_dados_dashboard(campanha_filtro: str = None, parametro_filtro: str = N
 
 
 def excluir_laudo(codigo_laudo: str) -> bool:
-    """Remove uma campanha especifica da sessao atual em memoria."""
+    """Remove uma campanha específica da sessão atual em memória e invalida caches dependentes."""
     with _SESSOES_LOCK:
         store = _obter_armazenamento_sessao(criar=False)
         if not store:
             return False
-        return store.pop(codigo_laudo, None) is not None
+        removido = store.pop(codigo_laudo, None) is not None
+    if removido:
+        _notificar_alteracao_laudos([codigo_laudo])
+    return removido
 
 
 def limpar_todos_laudos() -> int:
-    """Limpa todas as campanhas carregadas na sessao atual em memoria."""
+    """Limpa todas as campanhas carregadas na sessão atual em memória e invalida caches dependentes."""
     with _SESSOES_LOCK:
         store = _obter_armazenamento_sessao(criar=False)
         if not store:
             return 0
         total = len(store)
         store.clear()
-        return total
+    if total > 0:
+        _notificar_alteracao_laudos(None)
+    return total

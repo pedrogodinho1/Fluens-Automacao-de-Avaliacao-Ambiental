@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+
+{% block title %}Assistente IA Ambiental - ETE Evonik{% endblock %}
+
+{% block content %}
+<div id="ia-app"
+     data-csrf-token="{{ csrf_token() }}"
+     data-url-perguntar="{{ url_for('ia.api_ia_perguntar') }}"
+     data-url-diagnostico="{{ url_for('ia.api_ia_diagnostico') }}"
+     data-url-limpar="{{ url_for('ia.api_ia_limpar') }}"
+     class="space-y-6 max-w-5xl mx-auto py-2">
+
+    <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
+        <div class="max-w-2xl">
+            <div class="inline-flex items-center space-x-2 text-xs font-mono text-[#971E84] mb-2 font-semibold">
+                <span>INTELIGÊNCIA ARTIFICIAL</span>
+                <span class="text-slate-300">/</span>
+                <span class="text-slate-500 font-normal">CONSULTOR AMBIENTAL ETE</span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+                Assistente IA de Avaliação Ambiental
+            </h1>
+            <p class="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                Converse com seus laudos importados, tire dúvidas sobre CONAMA 430/2011, Decreto SP 8.468/1976 e CONAMA 357/2005 e gere diagnósticos executivos automatizados.
+            </p>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+            {% if ia_config.ia_disponivel %}
+            <span class="stamp-badge stamp-conforme">{{ ia_config.provedor_rotulo }}</span>
+            {% else %}
+            <span class="stamp-badge stamp-atencao">{{ ia_config.provedor_rotulo }}</span>
+            {% endif %}
+            <span class="stamp-badge stamp-info">
+                {{ campanhas|length }} {{ 'campanha carregada' if campanhas|length == 1 else 'campanhas carregadas' }}
+            </span>
+        </div>
+    </div>
+
+    {% if not ia_config.ia_disponivel %}
+    <div class="p-4 rounded-xl border border-amber-200 bg-amber-50 text-amber-900 text-xs leading-relaxed">
+        <strong>Chave de IA ainda não preenchida no arquivo <code>.env</code>:</strong>
+        para ativar respostas generativas, preencha <code>GEMINI_API_KEY</code> (recomendado), <code>GROQ_API_KEY</code> ou <code>OPENAI_API_KEY</code> no arquivo <code>.env</code> e reinicie o servidor.
+    </div>
+    {% endif %}
+
+    <div id="ia-erro-banner" class="hidden p-3.5 rounded-lg border bg-rose-50 border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-3" role="alert">
+        <div class="flex items-center space-x-2">
+            <span class="font-bold">[ERRO]</span>
+            <span id="ia-erro-texto"></span>
+        </div>
+        <button type="button"
+                data-dismiss-target="ia-erro-banner"
+                aria-label="Fechar aviso"
+                class="p-1 rounded text-rose-500 hover:text-rose-800 hover:bg-rose-100 transition-colors shrink-0">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+        </button>
+    </div>
+
+    <div class="station-card">
+        <div class="station-card-header">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="stamp-badge stamp-info">ESCOPO DE ANÁLISE</span>
+                <span class="text-xs font-semibold text-slate-800">Contexto enviado para a Inteligência Artificial</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+                <select id="ia-filtro-campanha" class="table-search-input">
+                    <option value="todas" {% if campanha_selecionada == 'todas' %}selected{% endif %}>
+                        Todas as campanhas ({{ campanhas|length }})
+                    </option>
+                    {% for c in campanhas %}
+                    <option value="{{ c.codigo_laudo }}" {% if campanha_selecionada == c.codigo_laudo %}selected{% endif %}>
+                        {{ c.campanha_mes }} - {{ c.codigo_laudo }}
+                    </option>
+                    {% endfor %}
+                </select>
+                <button type="button"
+                        id="btn-gerar-diagnostico"
+                        class="btn-industrial-primary"
+                        {% if not campanhas or not ia_config.ia_disponivel %}disabled{% endif %}>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"/>
+                    </svg>
+                    <span id="btn-diagnostico-label">Gerar Diagnóstico Executivo</span>
+                </button>
+            </div>
+        </div>
+
+        <div id="ia-diagnostico-box" class="hidden p-5 border-t border-slate-100 bg-[#fdf5fb]/60 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] font-mono uppercase tracking-wider text-[#971E84] font-bold">
+                    Diagnóstico Executivo Consolidado (IA)
+                </span>
+                <span id="ia-diagnostico-meta" class="text-[10px] font-mono text-slate-500"></span>
+            </div>
+            <div id="ia-diagnostico-texto" class="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-line"></div>
+        </div>
+    </div>
+
+    <div class="station-card">
+        <div class="station-card-header">
+            <div class="flex items-center gap-2">
+                <span class="stamp-badge stamp-info">CHAT TÉCNICO</span>
+                <span class="text-xs font-semibold text-slate-800">Perguntas sobre Laudos, Legislação e Ações na ETE</span>
+            </div>
+            <button type="button" id="btn-limpar-chat" class="btn-industrial-secondary text-xs py-1 px-2.5">
+                Limpar conversa
+            </button>
+        </div>
+
+        <div class="p-5 space-y-4">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-[11px] font-mono text-slate-500">Sugestões rápidas:</span>
+                <button type="button" class="btn-industrial-secondary text-[11px] py-1 px-2.5 disabled:opacity-50 disabled:cursor-not-allowed" data-ia-sugestao="Quais parâmetros estão em não conformidade e exigem ação imediata hoje na ETE?" {% if not ia_config.ia_disponivel %}disabled{% endif %}>
+                    Ações imediatas na ETE
+                </button>
+                <button type="button" class="btn-industrial-secondary text-[11px] py-1 px-2.5 disabled:opacity-50 disabled:cursor-not-allowed" data-ia-sugestao="Compare a eficiência de remoção da ETE (DBO, DQO e SST) entre as campanhas carregadas." {% if not ia_config.ia_disponivel %}disabled{% endif %}>
+                    Comparar eficiência da ETE
+                </button>
+                <button type="button" class="btn-industrial-secondary text-[11px] py-1 px-2.5 disabled:opacity-50 disabled:cursor-not-allowed" data-ia-sugestao="Explique a situação do Rio Piracicaba comparando Montante (P3) e Jusante (P4) frente à CONAMA 357 Classe 2." {% if not ia_config.ia_disponivel %}disabled{% endif %}>
+                    Impacto no Rio Piracicaba
+                </button>
+                <button type="button" class="btn-industrial-secondary text-[11px] py-1 px-2.5 disabled:opacity-50 disabled:cursor-not-allowed" data-ia-sugestao="Escreva um resumo executivo curto para enviar à gerência industrial sobre o status ambiental atual." {% if not ia_config.ia_disponivel %}disabled{% endif %}>
+                    Resumo para gerência
+                </button>
+            </div>
+
+            <div id="ia-chat-mensagens" class="space-y-3 max-h-[420px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                {% if not historico %}
+                <div id="ia-chat-vazio" class="text-center py-8 text-xs text-slate-500 space-y-1">
+                    <p class="font-semibold text-slate-700">Pronto para analisar os dados da ETE Evonik</p>
+                    <p>Escolha uma sugestão rápida acima ou digite sua pergunta abaixo.</p>
+                </div>
+                {% else %}
+                {% for msg in historico %}
+                    {% if msg.role == 'user' %}
+                    <div class="flex justify-end">
+                        <div class="max-w-[85%] rounded-xl bg-[#971E84] text-white px-4 py-2.5 text-xs sm:text-sm leading-relaxed shadow-xs">
+                            <div class="whitespace-pre-line">{{ msg.content }}</div>
+                            <div class="text-[10px] opacity-80 font-mono mt-1 text-right">{{ msg.horario }}</div>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="flex justify-start">
+                        <div class="max-w-[90%] rounded-xl bg-white border border-slate-200 text-slate-800 px-4 py-3 text-xs sm:text-sm leading-relaxed shadow-xs">
+                            <div class="text-[10px] font-mono text-[#971E84] font-semibold mb-1">
+                                Assistente IA{% if msg.modelo %} ({{ msg.modelo }}){% endif %}
+                            </div>
+                            <div class="whitespace-pre-line">{{ msg.content }}</div>
+                            <div class="text-[10px] text-slate-400 font-mono mt-1.5">{{ msg.horario }}</div>
+                        </div>
+                    </div>
+                    {% endif %}
+                {% endfor %}
+                {% endif %}
+            </div>
+
+            <form id="ia-chat-form" class="flex flex-col sm:flex-row gap-2.5">
+                <input
+                    id="ia-pergunta-input"
+                    type="text"
+                    maxlength="1500"
+                    placeholder="Ex.: Por que o Cianeto Total ficou não conforme em P2?"
+                    autocomplete="off"
+                    class="table-search-input flex-grow py-2.5 px-3 text-xs sm:text-sm"
+                    {% if not ia_config.ia_disponivel %}disabled{% endif %}
+                >
+                <button type="submit"
+                        id="btn-enviar-pergunta"
+                        class="btn-industrial-primary justify-center shrink-0"
+                        {% if not ia_config.ia_disponivel %}disabled{% endif %}>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="m22 2-7 20-4-9-9-4Z"/>
+                        <path d="M22 2 11 13"/>
+                    </svg>
+                    <span id="btn-pergunta-label">Enviar</span>
+                </button>
+            </form>
+        </div>
+    </div>
+
+</div>
+
+<script src="{{ url_for('static', filename='js/assistente_ia.js', v='2') }}"></script>
+{% endblock %}

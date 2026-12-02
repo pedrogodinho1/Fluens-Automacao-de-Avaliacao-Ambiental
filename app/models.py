@@ -17,15 +17,15 @@ def sanitizar_float(valor) -> float | None:
 
 
 def _numero_valido(valor) -> bool:
-    """Retorna True apenas quando o valor e numerico finito."""
+    """Retorna True apenas quando o valor é numérico finito."""
     return sanitizar_float(valor) is not None
 
 
 def normalizar_texto(texto: str) -> str:
     """
-    Padroniza strings de parametros e rotulos para comparacao no banco.
-    Converte subscritos (DBO5,20), sobrescritos (Cr6+), ions (CN-, F-),
-    remove acentos, espacos extras e passa tudo para minusculo.
+    Padroniza strings de parâmetros e rótulos para comparação no banco.
+    Converte subscritos (DBO5,20), sobrescritos (Cr6+), íons (CN-, F-),
+    remove acentos, espaços extras e passa tudo para minúsculo.
     """
     if texto is None or (isinstance(texto, float) and not math.isfinite(texto)):
         return ""
@@ -62,7 +62,7 @@ class PontoColeta(db.Model):
 
     @classmethod
     def montar_mapa_sinonimos(cls) -> dict:
-        """Constroi um dicionario normalizado de sinonimos para os codigos P1 a P4."""
+        """Constrói um dicionário normalizado de sinônimos para os códigos P1 a P4."""
         mapa = {}
         for ponto in cls.query.all():
             cod = ponto.codigo.strip().upper()
@@ -77,7 +77,7 @@ class PontoColeta(db.Model):
 
     @classmethod
     def resolver_codigo(cls, texto_ponto: str, mapa_sinonimos: dict = None) -> str | None:
-        """Resolve qualquer rotulo ou sinonimo de ponto de coleta para P1, P2, P3 ou P4."""
+        """Resolve qualquer rótulo ou sinônimo de ponto de coleta para P1, P2, P3 ou P4."""
         t_norm = normalizar_texto(texto_ponto)
         if not t_norm or t_norm in ("nan", "none"):
             return None
@@ -102,7 +102,7 @@ class PontoColeta(db.Model):
 
 class Legislacao(db.Model):
     """
-    Normas ambientais de referencia usadas nos laudos e relatorios
+    Normas ambientais de referência usadas nos laudos e relatórios
     (CONAMA 430/2011, Decreto SP 8.468/1976 e CONAMA 357/2005).
     """
     __tablename__ = 'legislacoes'
@@ -121,8 +121,8 @@ class Legislacao(db.Model):
 
 class LimiteLegal(db.Model):
     """
-    Cadastro de parametros fisico-quimicos com seus tetos legais no CONAMA 430,
-    Decreto SP 8.468 e CONAMA 357 Classe 2, alem das metas de eficiencia da ETE.
+    Cadastro de parâmetros físico-químicos com seus tetos legais no CONAMA 430,
+    Decreto SP 8.468 e CONAMA 357 Classe 2, além das metas de eficiência da ETE.
     """
     __tablename__ = 'limites_legais'
 
@@ -159,8 +159,8 @@ class LimiteLegal(db.Model):
 
     def avaliar_p2(self, valor_medido: float, eficiencia_pct: float = None) -> dict:
         """
-        Avalia o valor medido na saida da ETE contra o CONAMA 430 e o Decreto 8.468.
-        Quando as normas divergem para o mesmo parametro, prevalece o limite mais rigoroso.
+        Avalia o valor medido na saída da ETE contra o CONAMA 430 e o Decreto 8.468.
+        Quando as normas divergem para o mesmo parâmetro, prevalece o limite mais rigoroso.
         """
         if self.apenas_monitoramento_p2:
             return {
@@ -179,7 +179,7 @@ class LimiteLegal(db.Model):
             }
 
         valor_medido = float(valor_medido)
-        # Concentracoes fisicas negativas (sem limite minimo legal, exceto temperatura) sao dados invalidos
+        # Concentrações físicas negativas (sem limite mínimo legal, exceto temperatura) são dados inválidos
         if (
             valor_medido < 0
             and self.limite_min_conama430 is None
@@ -259,7 +259,7 @@ class LimiteLegal(db.Model):
 
     @property
     def limite_max_estrito(self) -> bool:
-        """Indica se o limite maximo restritivo e estritamente menor (<), como Temperatura < 40 C."""
+        """Indica se o limite máximo restritivo é estritamente menor (<), como Temperatura < 40 °C."""
         if self.limite_max_restritivo is None:
             return False
         estrito_c = (
@@ -274,9 +274,9 @@ class LimiteLegal(db.Model):
 
     def avaliar_eficiencia(self, valor_p1: float, valor_p2: float) -> dict:
         """
-        Calcula a remocao percentual da ETE: ((P1 - P2) / P1) * 100.
-        Usa arredondamento tecnico (ROUND_HALF_UP) e valida contra a meta do parametro.
-        Rejeita concentracoes invalidas (P1 <= 0 ou P2 < 0).
+        Calcula a remoção percentual da ETE: ((P1 - P2) / P1) * 100.
+        Usa arredondamento técnico (ROUND_HALF_UP) e valida contra a meta do parâmetro.
+        Rejeita concentrações inválidas (P1 <= 0 ou P2 < 0).
         """
         if not _numero_valido(valor_p1) or not _numero_valido(valor_p2) or float(valor_p1) <= 0 or float(valor_p2) < 0:
             return {
@@ -307,7 +307,7 @@ class LimiteLegal(db.Model):
 
     @classmethod
     def montar_mapa_busca(cls) -> dict:
-        """Constroi dicionario normalizado (nome, simbolo e sinonimos -> LimiteLegal) para buscas O(1)."""
+        """Constrói dicionário normalizado (nome, símbolo e sinônimos -> LimiteLegal) para buscas O(1)."""
         mapa = {}
         todos = cls.query.all()
         for item in todos:
@@ -328,9 +328,9 @@ class LimiteLegal(db.Model):
     @classmethod
     def buscar_por_nome(cls, nome_parametro: str, mapa_busca: dict = None):
         """
-        Encontra o parametro no banco comparando o nome digitado,
-        seu simbolo quimico ou sua lista de sinonimos.
-        Aceita um mapa pre-carregado via montar_mapa_busca() para evitar consultas repetitivas.
+        Encontra o parâmetro no banco comparando o nome digitado,
+        seu símbolo químico ou sua lista de sinônimos.
+        Aceita um mapa pré-carregado via montar_mapa_busca() para evitar consultas repetitivas.
         """
         alvo = normalizar_texto(nome_parametro)
         if not alvo:
@@ -341,7 +341,7 @@ class LimiteLegal(db.Model):
         if encontrado is not None:
             return encontrado
 
-        # Fallback: remove sufixo de unidade entre parenteses (ex: 'Temperatura (°C)', 'Ferro Dissolvido (mg/L)')
+        # Fallback: remove sufixo de unidade entre parênteses (ex.: 'Temperatura (°C)', 'Ferro Dissolvido (mg/L)')
         sem_unid = re.sub(r"\s*\((?:mg/l|ml/l|u\.?ph|°c|ºc|unt|%)\)\s*$", "", alvo).strip()
         if sem_unid and sem_unid != alvo:
             return mapa.get(sem_unid)
