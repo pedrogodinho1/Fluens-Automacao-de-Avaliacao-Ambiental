@@ -1,7 +1,7 @@
 """Carga inicial das tabelas de referência ambiental no SQLite (P1-P4, normas e limites legais)."""
 from sqlalchemy.exc import IntegrityError
 from app import app, db
-from app.models import PontoColeta, Legislacao, LimiteLegal
+from app.models import PontoColeta, Legislacao, LimiteLegal, invalidar_cache_referencia
 
 
 def obter_pontos_coleta():
@@ -510,11 +510,15 @@ def garantir_banco_referencia(recriar: bool = False, verboso: bool = False):
         if alterado:
             try:
                 db.session.commit()
+                invalidar_cache_referencia()
                 if verboso:
                     print("\nBanco de dados populado e pronto como referência para leitura de laudos e emissão de relatórios!")
             except IntegrityError:
                 # Outro worker pode ter populado o banco de referência simultaneamente
                 db.session.rollback()
+                invalidar_cache_referencia()
             except Exception:
                 db.session.rollback()
                 raise
+        elif recriar:
+            invalidar_cache_referencia()

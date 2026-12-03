@@ -1,3 +1,4 @@
+import gzip
 import hmac
 import os
 import re
@@ -32,13 +33,24 @@ def gerar_csrf_token() -> str:
 _MAX_XLSX_DESCOMPRIMIDO_BYTES = 50 * 1024 * 1024
 _MAX_XLSX_ENTRADAS_ZIP = 500
 _REGEX_XML_INSEGURO = re.compile(rb'<!(?:DOCTYPE|ENTITY)\b', re.IGNORECASE)
+_REGEX_NOME_ARQUIVO_CTRL = re.compile(r'[\x00-\x1f\x7f]+')
+_GZIP_TAMANHO_MINIMO = 1024
+_TIPOS_COMPRIMIVEIS = (
+    'text/html',
+    'application/json',
+    'text/css',
+    'text/javascript',
+    'application/javascript',
+    'text/plain',
+    'image/svg+xml',
+)
 
 
 def _sanitizar_nome_arquivo(nome: str, fallback: str = 'arquivo') -> str:
     """Remove componentes de caminho e caracteres de controle do nome do arquivo enviado."""
     bruto = str(nome or '').replace('\\', '/')
     base = os.path.basename(bruto)
-    limpo = re.sub(r'[\x00-\x1f\x7f]+', '', base).strip()
+    limpo = _REGEX_NOME_ARQUIVO_CTRL.sub('', base).strip()
     return (limpo or fallback)[:255]
 
 
@@ -162,6 +174,24 @@ def aplicar_cabecalhos_seguranca(response):
         response.headers.setdefault('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
     if not request.path.startswith('/static/'):
         response.headers.setdefault('Cache-Control', 'no-store')
+
+    # Comprime respostas textuais/JSON relevantes via gzip quando o cliente suportar
+    if (
+        not response.direct_passthrough
+        and 'Content-Encoding' not in response.headers
+        and 200 <= response.status_code < 300
+        and 'gzip' in request.headers.get('Accept-Encoding', '').lower()
+        and (response.mimetype or '') in _TIPOS_COMPRIMIVEIS
+    ):
+        dados_resp = response.get_data()
+        if len(dados_resp) >= _GZIP_TAMANHO_MINIMO:
+            comprimido = gzip.compress(dados_resp, compresslevel=6)
+            if len(comprimido) < len(dados_resp):
+                response.set_data(comprimido)
+                response.headers['Content-Encoding'] = 'gzip'
+                response.headers['Content-Length'] = str(len(comprimido))
+                response.vary.add('Accept-Encoding')
+
     return response
 
 

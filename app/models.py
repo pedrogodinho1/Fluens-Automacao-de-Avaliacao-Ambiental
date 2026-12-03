@@ -1,14 +1,38 @@
+from dataclasses import dataclass
+from decimal import Decimal, ROUND_HALF_UP
+from functools import lru_cache
 import math
 import re
+import threading
 import unicodedata
-from decimal import Decimal, ROUND_HALF_UP
 from app import db
+
+
+_MAPA_CHARS_NORM = str.maketrans({
+    "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4",
+    "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9",
+    "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
+    "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
+    "⁺": "+", "⁻": "-", "−": "-", "–": "-",
+})
+_REGEX_PONTO_CODIGO = re.compile(r"(?<![a-z0-9])(?:p[-_\s]?|ponto[-_\s]*)([1-4])(?![a-z0-9])")
+_REGEX_SUFIXO_UNIDADE = re.compile(r"\s*\((?:mg/l|ml/l|u\.?ph|°c|ºc|unt|%)\)\s*$")
+
+_CACHE_REF_LOCK = threading.RLock()
+_CACHE_MAPA_PONTOS: dict[str, str] | None = None
+_CACHE_REGEX_PONTOS: tuple[tuple[re.Pattern, str], ...] | None = None
+_CACHE_TODOS_LIMITES: tuple | None = None
+_CACHE_MAPA_LIMITES: dict[str, object] | None = None
+_CACHE_PARAMS_EFICIENCIA: tuple[str, ...] | None = None
 
 
 def sanitizar_float(valor) -> float | None:
     """Converte o valor para float finito ou retorna None para None, bool, NaN e Inf."""
     if valor is None or isinstance(valor, bool):
         return None
+    if isinstance(valor, (int, float)):
+        num = float(valor)
+        return num if math.isfinite(num) else None
     try:
         num = float(valor)
         return num if math.isfinite(num) else None
@@ -21,29 +45,227 @@ def _numero_valido(valor) -> bool:
     return sanitizar_float(valor) is not None
 
 
+@lru_cache(maxsize=4096)
+def _normalizar_texto_str(texto_str: str) -> str:
+    """Núcleo em cache LRU para normalização Unicode, subscritos/sobrescritos e espaços."""
+    t = texto_str.translate(_MAPA_CHARS_NORM).strip().lower()
+    if not t:
+        return ""
+    if not t.isascii():
+        t = unicodedata.normalize("NFKD", t)
+        t = "".join(c for c in t if not unicodedata.combining(c))
+    return " ".join(t.split())
+
+
 def normalizar_texto(texto: str) -> str:
     """
     Padroniza strings de parâmetros e rótulos para comparação no banco.
     Converte subscritos (DBO5,20), sobrescritos (Cr6+), íons (CN-, F-),
     remove acentos, espaços extras e passa tudo para minúsculo.
     """
-    if texto is None or (isinstance(texto, float) and not math.isfinite(texto)):
+    if texto is None:
         return ""
-    texto_str = str(texto)
-    if not texto_str.strip():
+    if isinstance(texto, str):
+        return _normalizar_texto_str(texto) if texto else ""
+    if isinstance(texto, float) and not math.isfinite(texto):
         return ""
-    mapa_chars = str.maketrans({
-        "₀": "0", "₁": "1", "₂": "2", "₃": "3", "₄": "4",
-        "₅": "5", "₆": "6", "₇": "7", "₈": "8", "₉": "9",
-        "⁰": "0", "¹": "1", "²": "2", "³": "3", "⁴": "4",
-        "⁵": "5", "⁶": "6", "⁷": "7", "⁸": "8", "⁹": "9",
-        "⁺": "+", "⁻": "-", "−": "-", "–": "-",
-    })
-    t = texto_str.translate(mapa_chars).strip().lower()
-    t = unicodedata.normalize("NFKD", t)
-    t = "".join(c for c in t if not unicodedata.combining(c))
-    t = re.sub(r"\s+", " ", t)
-    return t
+    return _normalizar_texto_str(str(texto))
+
+
+def invalidar_cache_referencia() -> None:
+    """Invalida os caches em memória das tabelas estáticas de referência (chamado no seed/init_db)."""
+    global _CACHE_MAPA_PONTOS, _CACHE_REGEX_PONTOS
+    global _CACHE_TODOS_LIMITES, _CACHE_MAPA_LIMITES, _CACHE_PARAMS_EFICIENCIA
+    with _CACHE_REF_LOCK:
+        _CACHE_MAPA_PONTOS = None
+        _CACHE_REGEX_PONTOS = None
+        _CACHE_TODOS_LIMITES = None
+        _CACHE_MAPA_LIMITES = None
+        _CACHE_PARAMS_EFICIENCIA = None
+
+
+def _avaliar_p2_regra(regra, valor_medido: float, eficiencia_pct: float = None) -> dict:
+    """Implementação compartilhada da regra da norma mais restritiva em P2."""
+    if regra.apenas_monitoramento_p2:
+        return {
+            "status_conformidade": "Informativo",
+            "em_conformidade": None,
+            "norma_violada": None,
+            "alerta": None,
+        }
+
+    valor_float = sanitizar_float(valor_medido)
+    if valor_float is None:
+        return {
+            "status_conformidade": "Sem Dados",
+            "em_conformidade": None,
+            "norma_violada": None,
+            "alerta": "Valor medido não informado.",
+        }
+
+    # Concentrações físicas negativas (sem limite mínimo legal, exceto temperatura) são dados inválidos
+    param_norm = getattr(regra, "parametro_norm", None) or normalizar_texto(regra.parametro)
+    if (
+        valor_float < 0
+        and regra.limite_min_conama430 is None
+        and regra.limite_min_decreto8468 is None
+        and param_norm != "temperatura"
+    ):
+        return {
+            "status_conformidade": "Sem Dados",
+            "em_conformidade": None,
+            "norma_violada": None,
+            "alerta": f"Valor negativo inválido ({valor_float} {regra.unidade}) informado para {regra.parametro}.",
+        }
+
+    violacoes = []
+    detalhes = []
+
+    atende_conama = True
+    if regra.limite_min_conama430 is not None and valor_float < regra.limite_min_conama430:
+        atende_conama = False
+        violacoes.append("CONAMA 430/2011")
+        detalhes.append(f"abaixo do mínimo de {regra.limite_min_conama430} {regra.unidade} (CONAMA 430/2011 Art. 16)")
+
+    estrito_conama = getattr(regra, "_estrito_conama", None)
+    if estrito_conama is None:
+        estrito_conama = (regra.texto_conama430 or "").strip().startswith("<")
+
+    if regra.limite_max_conama430 is not None:
+        excede_conama = valor_float >= regra.limite_max_conama430 if estrito_conama else valor_float > regra.limite_max_conama430
+        if excede_conama:
+            atende_conama = False
+            if "CONAMA 430/2011" not in violacoes:
+                violacoes.append("CONAMA 430/2011")
+            if estrito_conama:
+                detalhes.append(f"igual ou acima do limite de {regra.limite_max_conama430} {regra.unidade} (CONAMA 430/2011 Art. 16)")
+            else:
+                detalhes.append(f"acima do limite máximo de {regra.limite_max_conama430} {regra.unidade} (CONAMA 430/2011 Art. 16)")
+
+    ef_val = sanitizar_float(eficiencia_pct)
+    if regra.eficiencia_minima_pct is not None and ef_val is not None:
+        if ef_val < regra.eficiencia_minima_pct:
+            atende_conama = False
+            if "CONAMA 430/2011" not in violacoes:
+                violacoes.append("CONAMA 430/2011")
+            detalhes.append(f"eficiência ({ef_val:.1f}%) abaixo do mínimo de {regra.eficiencia_minima_pct:.0f}%")
+
+    if regra.limite_min_decreto8468 is not None and valor_float < regra.limite_min_decreto8468:
+        violacoes.append("Decreto Estadual 8.468/1976")
+        detalhes.append(f"abaixo do mínimo de {regra.limite_min_decreto8468} {regra.unidade} (Decreto 8.468/1976 Art. 18)")
+
+    estrito_decreto = getattr(regra, "_estrito_decreto", None)
+    if estrito_decreto is None:
+        estrito_decreto = (regra.texto_decreto8468 or "").strip().startswith("<")
+
+    if regra.limite_max_decreto8468 is not None:
+        excede_decreto = valor_float >= regra.limite_max_decreto8468 if estrito_decreto else valor_float > regra.limite_max_decreto8468
+        if excede_decreto:
+            if "Decreto Estadual 8.468/1976" not in violacoes:
+                violacoes.append("Decreto Estadual 8.468/1976")
+            if atende_conama and regra.limite_max_conama430 is not None:
+                op_conama = "<" if estrito_conama else "<="
+                op_decreto = "<" if estrito_decreto else "<="
+                detalhes.append(
+                    f"atende à federal CONAMA 430/2011 ({op_conama} {regra.limite_max_conama430} {regra.unidade}), "
+                    f"mas ultrapassa o Decreto Estadual 8.468/1976 ({op_decreto} {regra.limite_max_decreto8468} {regra.unidade})"
+                )
+            elif estrito_decreto:
+                detalhes.append(f"igual ou acima do limite de {regra.limite_max_decreto8468} {regra.unidade} (Decreto 8.468/1976 Art. 18)")
+            else:
+                detalhes.append(f"acima do limite máximo de {regra.limite_max_decreto8468} {regra.unidade} (Decreto 8.468/1976 Art. 18)")
+
+    if not violacoes:
+        return {
+            "status_conformidade": "Conforme",
+            "em_conformidade": True,
+            "norma_violada": None,
+            "alerta": None,
+        }
+
+    alerta_msg = f"{regra.parametro} ({valor_float} {regra.unidade} em P2): " + "; ".join(detalhes) + "."
+    return {
+        "status_conformidade": "Não Conforme",
+        "em_conformidade": False,
+        "norma_violada": " e ".join(violacoes),
+        "alerta": alerta_msg,
+    }
+
+
+def _avaliar_eficiencia_regra(regra, valor_p1: float, valor_p2: float) -> dict:
+    """Calcula a remoção percentual da ETE com arredondamento técnico ROUND_HALF_UP."""
+    v1 = sanitizar_float(valor_p1)
+    v2 = sanitizar_float(valor_p2)
+    if v1 is None or v2 is None or v1 <= 0 or v2 < 0:
+        return {
+            "eficiencia_pct": None,
+            "avaliacao": "Sem Dados",
+            "atingiu_meta": None,
+        }
+
+    d1 = Decimal(str(v1))
+    d2 = Decimal(str(v2))
+    bruto = ((d1 - d2) / d1) * Decimal("100")
+    eficiencia = float(bruto.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
+
+    if regra.eficiencia_minima_pct is not None:
+        atingiu = eficiencia >= regra.eficiencia_minima_pct
+        status = f"Conforme (≥ {int(regra.eficiencia_minima_pct)}%)" if atingiu else f"Não Conforme (< {int(regra.eficiencia_minima_pct)}%)"
+        return {
+            "eficiencia_pct": eficiencia,
+            "avaliacao": status,
+            "atingiu_meta": atingiu,
+        }
+
+    return {
+        "eficiencia_pct": eficiencia,
+        "avaliacao": "Operacional",
+        "atingiu_meta": None,
+    }
+
+
+@dataclass(frozen=True, slots=True)
+class LimiteLegalRef:
+    """
+    Snapshot imutável de um registro de LimiteLegal mantido em cache de memória.
+    Elimina consultas repetitivas ao SQLite e sobrecarga do ORM em cada requisição HTTP.
+    """
+    id: int
+    parametro: str
+    parametro_norm: str
+    simbolo: str | None
+    sinonimos: str | None
+    categoria: str | None
+    unidade: str
+    limite_min_conama430: float | None
+    limite_max_conama430: float | None
+    texto_conama430: str | None
+    limite_min_decreto8468: float | None
+    limite_max_decreto8468: float | None
+    texto_decreto8468: str | None
+    limite_min_restritivo: float | None
+    limite_max_restritivo: float | None
+    norma_mais_restritiva: str | None
+    monitorado_no_rio: bool
+    limite_min_conama357: float | None
+    limite_max_conama357: float | None
+    texto_conama357: str | None
+    calcula_eficiencia: bool
+    eficiencia_minima_pct: float | None
+    tipo_avaliacao_eficiencia: str | None
+    apenas_monitoramento_p2: bool
+    observacao_normativa: str | None
+    _estrito_conama: bool
+    _estrito_decreto: bool
+    limite_max_estrito: bool
+
+    def avaliar_p2(self, valor_medido: float, eficiencia_pct: float = None) -> dict:
+        """Avalia o valor medido na saída da ETE contra a norma mais restritiva."""
+        return _avaliar_p2_regra(self, valor_medido, eficiencia_pct=eficiencia_pct)
+
+    def avaliar_eficiencia(self, valor_p1: float, valor_p2: float) -> dict:
+        """Calcula a eficiência de remoção da ETE ((P1 - P2) / P1) * 100."""
+        return _avaliar_eficiencia_regra(self, valor_p1, valor_p2)
 
 
 class PontoColeta(db.Model):
@@ -61,18 +283,39 @@ class PontoColeta(db.Model):
     sinonimos = db.Column(db.String(255), nullable=True)
 
     @classmethod
+    def _garantir_cache_pontos(cls) -> tuple[dict[str, str], tuple[tuple[re.Pattern, str], ...]]:
+        """Carrega e mantém em cache o mapa e as regexes pré-compiladas de sinônimos dos pontos P1-P4."""
+        global _CACHE_MAPA_PONTOS, _CACHE_REGEX_PONTOS
+        if _CACHE_MAPA_PONTOS is not None and _CACHE_REGEX_PONTOS is not None:
+            return _CACHE_MAPA_PONTOS, _CACHE_REGEX_PONTOS
+
+        with _CACHE_REF_LOCK:
+            if _CACHE_MAPA_PONTOS is not None and _CACHE_REGEX_PONTOS is not None:
+                return _CACHE_MAPA_PONTOS, _CACHE_REGEX_PONTOS
+            mapa = {}
+            for ponto in cls.query.all():
+                cod = ponto.codigo.strip().upper()
+                mapa[normalizar_texto(cod)] = cod
+                mapa[normalizar_texto(ponto.nome)] = cod
+                if ponto.sinonimos:
+                    for sin in ponto.sinonimos.split("|"):
+                        sin_norm = normalizar_texto(sin)
+                        if sin_norm:
+                            mapa[sin_norm] = cod
+            regexes = tuple(
+                (re.compile(r"(?<![a-z0-9])" + re.escape(sin_norm) + r"(?![a-z0-9])"), cod)
+                for sin_norm, cod in sorted(mapa.items(), key=lambda x: len(x[0]), reverse=True)
+                if len(sin_norm) >= 4
+            )
+            if mapa:
+                _CACHE_MAPA_PONTOS = mapa
+                _CACHE_REGEX_PONTOS = regexes
+            return mapa, regexes
+
+    @classmethod
     def montar_mapa_sinonimos(cls) -> dict:
-        """Constrói um dicionário normalizado de sinônimos para os códigos P1 a P4."""
-        mapa = {}
-        for ponto in cls.query.all():
-            cod = ponto.codigo.strip().upper()
-            mapa[normalizar_texto(cod)] = cod
-            mapa[normalizar_texto(ponto.nome)] = cod
-            if ponto.sinonimos:
-                for sin in ponto.sinonimos.split("|"):
-                    sin_norm = normalizar_texto(sin)
-                    if sin_norm:
-                        mapa[sin_norm] = cod
+        """Constrói (com cache em memória) um dicionário normalizado de sinônimos para P1 a P4."""
+        mapa, _ = cls._garantir_cache_pontos()
         return mapa
 
     @classmethod
@@ -81,19 +324,31 @@ class PontoColeta(db.Model):
         t_norm = normalizar_texto(texto_ponto)
         if not t_norm or t_norm in ("nan", "none"):
             return None
-        match_cod = re.search(r"(?<![a-z0-9])(?:p[-_\s]?|ponto[-_\s]*)([1-4])(?![a-z0-9])", t_norm)
+        match_cod = _REGEX_PONTO_CODIGO.search(t_norm)
         if match_cod:
             return f"P{match_cod.group(1)}"
-        mapa = mapa_sinonimos if mapa_sinonimos is not None else cls.montar_mapa_sinonimos()
+
+        if mapa_sinonimos is None:
+            mapa, regexes = cls._garantir_cache_pontos()
+        else:
+            mapa = mapa_sinonimos
+            _, regexes = cls._garantir_cache_pontos() if mapa_sinonimos is _CACHE_MAPA_PONTOS else (mapa_sinonimos, None)
+
         if t_norm in mapa:
             return mapa[t_norm]
         if t_norm == "entrada":
             return "P1"
         if t_norm == "saida":
             return "P2"
-        for sin_norm, cod in sorted(mapa.items(), key=lambda x: len(x[0]), reverse=True):
-            if len(sin_norm) >= 4 and re.search(r"(?<![a-z0-9])" + re.escape(sin_norm) + r"(?![a-z0-9])", t_norm):
-                return cod
+
+        if regexes is not None:
+            for padrao, cod in regexes:
+                if padrao.search(t_norm):
+                    return cod
+        else:
+            for sin_norm, cod in sorted(mapa.items(), key=lambda x: len(x[0]), reverse=True):
+                if len(sin_norm) >= 4 and re.search(r"(?<![a-z0-9])" + re.escape(sin_norm) + r"(?![a-z0-9])", t_norm):
+                    return cod
         return None
 
     def __repr__(self):
@@ -157,105 +412,101 @@ class LimiteLegal(db.Model):
     apenas_monitoramento_p2 = db.Column(db.Boolean, default=False)
     observacao_normativa = db.Column(db.Text, nullable=True)
 
+    def _para_snapshot(self) -> LimiteLegalRef:
+        """Converte o registro ORM em um snapshot imutável seguro para cache entre requisições."""
+        estrito_c = (self.texto_conama430 or "").strip().startswith("<")
+        estrito_d = (self.texto_decreto8468 or "").strip().startswith("<")
+        lim_max_estrito = bool(
+            self.limite_max_restritivo is not None
+            and (
+                (self.limite_max_conama430 == self.limite_max_restritivo and estrito_c)
+                or (self.limite_max_decreto8468 == self.limite_max_restritivo and estrito_d)
+            )
+        )
+        return LimiteLegalRef(
+            id=self.id,
+            parametro=self.parametro,
+            parametro_norm=normalizar_texto(self.parametro),
+            simbolo=self.simbolo,
+            sinonimos=self.sinonimos,
+            categoria=self.categoria,
+            unidade=self.unidade,
+            limite_min_conama430=self.limite_min_conama430,
+            limite_max_conama430=self.limite_max_conama430,
+            texto_conama430=self.texto_conama430,
+            limite_min_decreto8468=self.limite_min_decreto8468,
+            limite_max_decreto8468=self.limite_max_decreto8468,
+            texto_decreto8468=self.texto_decreto8468,
+            limite_min_restritivo=self.limite_min_restritivo,
+            limite_max_restritivo=self.limite_max_restritivo,
+            norma_mais_restritiva=self.norma_mais_restritiva,
+            monitorado_no_rio=bool(self.monitorado_no_rio),
+            limite_min_conama357=self.limite_min_conama357,
+            limite_max_conama357=self.limite_max_conama357,
+            texto_conama357=self.texto_conama357,
+            calcula_eficiencia=bool(self.calcula_eficiencia),
+            eficiencia_minima_pct=self.eficiencia_minima_pct,
+            tipo_avaliacao_eficiencia=self.tipo_avaliacao_eficiencia,
+            apenas_monitoramento_p2=bool(self.apenas_monitoramento_p2),
+            observacao_normativa=self.observacao_normativa,
+            _estrito_conama=estrito_c,
+            _estrito_decreto=estrito_d,
+            limite_max_estrito=lim_max_estrito,
+        )
+
+    @classmethod
+    def _garantir_cache_limites(cls) -> tuple[tuple[LimiteLegalRef, ...], dict[str, LimiteLegalRef], tuple[str, ...]]:
+        """Carrega os 22 limites legais uma única vez em memória e constrói os índices O(1)."""
+        global _CACHE_TODOS_LIMITES, _CACHE_MAPA_LIMITES, _CACHE_PARAMS_EFICIENCIA
+        if (
+            _CACHE_TODOS_LIMITES is not None
+            and _CACHE_MAPA_LIMITES is not None
+            and _CACHE_PARAMS_EFICIENCIA is not None
+        ):
+            return _CACHE_TODOS_LIMITES, _CACHE_MAPA_LIMITES, _CACHE_PARAMS_EFICIENCIA
+
+        with _CACHE_REF_LOCK:
+            if (
+                _CACHE_TODOS_LIMITES is not None
+                and _CACHE_MAPA_LIMITES is not None
+                and _CACHE_PARAMS_EFICIENCIA is not None
+            ):
+                return _CACHE_TODOS_LIMITES, _CACHE_MAPA_LIMITES, _CACHE_PARAMS_EFICIENCIA
+
+            todos = tuple(item._para_snapshot() for item in cls.query.all())
+            mapa: dict[str, LimiteLegalRef] = {}
+            for item in todos:
+                if item.sinonimos:
+                    for s in item.sinonimos.split("|"):
+                        s_norm = normalizar_texto(s)
+                        if s_norm:
+                            mapa.setdefault(s_norm, item)
+            for item in todos:
+                if item.simbolo:
+                    simb_norm = normalizar_texto(item.simbolo)
+                    if simb_norm:
+                        mapa[simb_norm] = item
+            for item in todos:
+                mapa[item.parametro_norm] = item
+
+            params_ef = sorted({item.parametro for item in todos if item.calcula_eficiencia})
+            for padrao_ef in ("DBO5,20", "DQO", "Sólidos Suspensos Totais"):
+                if padrao_ef not in params_ef:
+                    params_ef.append(padrao_ef)
+            params_ef_tuple = tuple(params_ef)
+
+            if todos:
+                _CACHE_TODOS_LIMITES = todos
+                _CACHE_MAPA_LIMITES = mapa
+                _CACHE_PARAMS_EFICIENCIA = params_ef_tuple
+            return todos, mapa, params_ef_tuple
+
     def avaliar_p2(self, valor_medido: float, eficiencia_pct: float = None) -> dict:
         """
         Avalia o valor medido na saída da ETE contra o CONAMA 430 e o Decreto 8.468.
         Quando as normas divergem para o mesmo parâmetro, prevalece o limite mais rigoroso.
         """
-        if self.apenas_monitoramento_p2:
-            return {
-                "status_conformidade": "Informativo",
-                "em_conformidade": None,
-                "norma_violada": None,
-                "alerta": None
-            }
-
-        if not _numero_valido(valor_medido):
-            return {
-                "status_conformidade": "Sem Dados",
-                "em_conformidade": None,
-                "norma_violada": None,
-                "alerta": "Valor medido não informado."
-            }
-
-        valor_medido = float(valor_medido)
-        # Concentrações físicas negativas (sem limite mínimo legal, exceto temperatura) são dados inválidos
-        if (
-            valor_medido < 0
-            and self.limite_min_conama430 is None
-            and self.limite_min_decreto8468 is None
-            and normalizar_texto(self.parametro) != "temperatura"
-        ):
-            return {
-                "status_conformidade": "Sem Dados",
-                "em_conformidade": None,
-                "norma_violada": None,
-                "alerta": f"Valor negativo inválido ({valor_medido} {self.unidade}) informado para {self.parametro}."
-            }
-
-        violacoes = []
-        detalhes = []
-
-        atende_conama = True
-        if self.limite_min_conama430 is not None and valor_medido < self.limite_min_conama430:
-            atende_conama = False
-            violacoes.append("CONAMA 430/2011")
-            detalhes.append(f"abaixo do mínimo de {self.limite_min_conama430} {self.unidade} (CONAMA 430/2011 Art. 16)")
-        estrito_conama = (self.texto_conama430 or "").strip().startswith("<")
-        if self.limite_max_conama430 is not None:
-            excede_conama = valor_medido >= self.limite_max_conama430 if estrito_conama else valor_medido > self.limite_max_conama430
-            if excede_conama:
-                atende_conama = False
-                if "CONAMA 430/2011" not in violacoes:
-                    violacoes.append("CONAMA 430/2011")
-                if estrito_conama:
-                    detalhes.append(f"igual ou acima do limite de {self.limite_max_conama430} {self.unidade} (CONAMA 430/2011 Art. 16)")
-                else:
-                    detalhes.append(f"acima do limite máximo de {self.limite_max_conama430} {self.unidade} (CONAMA 430/2011 Art. 16)")
-        if self.eficiencia_minima_pct is not None and _numero_valido(eficiencia_pct):
-            ef_val = float(eficiencia_pct)
-            if ef_val < self.eficiencia_minima_pct:
-                atende_conama = False
-                if "CONAMA 430/2011" not in violacoes:
-                    violacoes.append("CONAMA 430/2011")
-                detalhes.append(f"eficiência ({ef_val:.1f}%) abaixo do mínimo de {self.eficiencia_minima_pct:.0f}%")
-
-        if self.limite_min_decreto8468 is not None and valor_medido < self.limite_min_decreto8468:
-            violacoes.append("Decreto Estadual 8.468/1976")
-            detalhes.append(f"abaixo do mínimo de {self.limite_min_decreto8468} {self.unidade} (Decreto 8.468/1976 Art. 18)")
-        estrito_decreto = (self.texto_decreto8468 or "").strip().startswith("<")
-        if self.limite_max_decreto8468 is not None:
-            excede_decreto = valor_medido >= self.limite_max_decreto8468 if estrito_decreto else valor_medido > self.limite_max_decreto8468
-            if excede_decreto:
-                if "Decreto Estadual 8.468/1976" not in violacoes:
-                    violacoes.append("Decreto Estadual 8.468/1976")
-                if atende_conama and self.limite_max_conama430 is not None:
-                    op_conama = "<" if estrito_conama else "<="
-                    op_decreto = "<" if estrito_decreto else "<="
-                    detalhes.append(
-                        f"atende à federal CONAMA 430/2011 ({op_conama} {self.limite_max_conama430} {self.unidade}), "
-                        f"mas ultrapassa o Decreto Estadual 8.468/1976 ({op_decreto} {self.limite_max_decreto8468} {self.unidade})"
-                    )
-                elif estrito_decreto:
-                    detalhes.append(f"igual ou acima do limite de {self.limite_max_decreto8468} {self.unidade} (Decreto 8.468/1976 Art. 18)")
-                else:
-                    detalhes.append(f"acima do limite máximo de {self.limite_max_decreto8468} {self.unidade} (Decreto 8.468/1976 Art. 18)")
-
-        if not violacoes:
-            return {
-                "status_conformidade": "Conforme",
-                "em_conformidade": True,
-                "norma_violada": None,
-                "alerta": None
-            }
-
-        alerta_msg = f"{self.parametro} ({valor_medido} {self.unidade} em P2): " + "; ".join(detalhes) + "."
-        return {
-            "status_conformidade": "Não Conforme",
-            "em_conformidade": False,
-            "norma_violada": " e ".join(violacoes),
-            "alerta": alerta_msg
-        }
+        return _avaliar_p2_regra(self, valor_medido, eficiencia_pct=eficiencia_pct)
 
     @property
     def limite_max_estrito(self) -> bool:
@@ -278,51 +529,24 @@ class LimiteLegal(db.Model):
         Usa arredondamento técnico (ROUND_HALF_UP) e valida contra a meta do parâmetro.
         Rejeita concentrações inválidas (P1 <= 0 ou P2 < 0).
         """
-        if not _numero_valido(valor_p1) or not _numero_valido(valor_p2) or float(valor_p1) <= 0 or float(valor_p2) < 0:
-            return {
-                "eficiencia_pct": None,
-                "avaliacao": "Sem Dados",
-                "atingiu_meta": None
-            }
-
-        d1 = Decimal(str(float(valor_p1)))
-        d2 = Decimal(str(float(valor_p2)))
-        bruto = ((d1 - d2) / d1) * Decimal("100")
-        eficiencia = float(bruto.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
-
-        if self.eficiencia_minima_pct is not None:
-            atingiu = eficiencia >= self.eficiencia_minima_pct
-            status = f"Conforme (≥ {int(self.eficiencia_minima_pct)}%)" if atingiu else f"Não Conforme (< {int(self.eficiencia_minima_pct)}%)"
-            return {
-                "eficiencia_pct": eficiencia,
-                "avaliacao": status,
-                "atingiu_meta": atingiu
-            }
-
-        return {
-            "eficiencia_pct": eficiencia,
-            "avaliacao": "Operacional",
-            "atingiu_meta": None
-        }
+        return _avaliar_eficiencia_regra(self, valor_p1, valor_p2)
 
     @classmethod
-    def montar_mapa_busca(cls) -> dict:
-        """Constrói dicionário normalizado (nome, símbolo e sinônimos -> LimiteLegal) para buscas O(1)."""
-        mapa = {}
-        todos = cls.query.all()
-        for item in todos:
-            if item.sinonimos:
-                for s in item.sinonimos.split("|"):
-                    s_norm = normalizar_texto(s)
-                    if s_norm:
-                        mapa.setdefault(s_norm, item)
-        for item in todos:
-            if item.simbolo:
-                simb_norm = normalizar_texto(item.simbolo)
-                if simb_norm:
-                    mapa[simb_norm] = item
-        for item in todos:
-            mapa[normalizar_texto(item.parametro)] = item
+    def listar_todos_cache(cls) -> tuple[LimiteLegalRef, ...]:
+        """Retorna todos os limites legais em cache imutável sem consultar o SQLite novamente."""
+        todos, _, _ = cls._garantir_cache_limites()
+        return todos
+
+    @classmethod
+    def listar_parametros_eficiencia(cls) -> tuple[str, ...]:
+        """Retorna a lista ordenada em cache dos parâmetros que calculam eficiência da ETE."""
+        _, _, params_ef = cls._garantir_cache_limites()
+        return params_ef
+
+    @classmethod
+    def montar_mapa_busca(cls) -> dict[str, LimiteLegalRef]:
+        """Constrói (com cache em memória) dicionário normalizado (nome, símbolo e sinônimos -> LimiteLegalRef)."""
+        _, mapa, _ = cls._garantir_cache_limites()
         return mapa
 
     @classmethod
@@ -330,7 +554,7 @@ class LimiteLegal(db.Model):
         """
         Encontra o parâmetro no banco comparando o nome digitado,
         seu símbolo químico ou sua lista de sinônimos.
-        Aceita um mapa pré-carregado via montar_mapa_busca() para evitar consultas repetitivas.
+        Aceita um mapa pré-carregado via montar_mapa_busca() para buscas O(1).
         """
         alvo = normalizar_texto(nome_parametro)
         if not alvo:
@@ -342,7 +566,7 @@ class LimiteLegal(db.Model):
             return encontrado
 
         # Fallback: remove sufixo de unidade entre parênteses (ex.: 'Temperatura (°C)', 'Ferro Dissolvido (mg/L)')
-        sem_unid = re.sub(r"\s*\((?:mg/l|ml/l|u\.?ph|°c|ºc|unt|%)\)\s*$", "", alvo).strip()
+        sem_unid = _REGEX_SUFIXO_UNIDADE.sub("", alvo).strip()
         if sem_unid and sem_unid != alvo:
             return mapa.get(sem_unid)
         return None

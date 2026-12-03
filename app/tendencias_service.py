@@ -2,13 +2,14 @@ from datetime import date
 import math
 import re
 from app.models import LimiteLegal, normalizar_texto, sanitizar_float
-from app.services import _calcular_impactos_rio_medicoes, listar_laudos_sessao
+from app.services import listar_laudos_sessao
 from app.utils import gerar_rotulos_campanhas
 
 
 _HORIZONTE_MIN = 1
 _HORIZONTE_MAX = 6
 _HORIZONTE_PADRAO = 3
+_REGEX_CAMPANHA_YM = re.compile(r'^(\d{4})[-/](\d{2})')
 
 
 def _normalizar_horizonte(valor) -> int:
@@ -33,7 +34,7 @@ def _gerar_rotulos_futuros(todos_laudos: list, horizonte: int) -> list[str]:
         return [f"{a:04d}-{m:02d}" for a, m in (_avancar_mes(hoje.year, hoje.month, k) for k in range(1, horizonte + 1))]
 
     ultimo = todos_laudos[-1]
-    match_ym = re.match(r'^(\d{4})[-/](\d{2})', str(ultimo.campanha_mes or '').strip())
+    match_ym = _REGEX_CAMPANHA_YM.match(str(ultimo.campanha_mes or '').strip())
     if match_ym and 1 <= int(match_ym.group(2)) <= 12:
         ano_base, mes_base = int(match_ym.group(1)), int(match_ym.group(2))
     elif hasattr(ultimo.data_coleta, 'year'):
@@ -345,7 +346,7 @@ def _construir_serie_p2(
     valores = []
     unidade = regra.unidade if regra else ''
     for laudo in todos_laudos:
-        m_p2 = next((m for m in laudo.medicoes if m.ponto_coleta == 'P2' and m.parametro == nome_param), None)
+        m_p2 = laudo.p2_por_parametro.get(nome_param)
         valores.append(sanitizar_float(m_p2.valor_medido) if m_p2 else None)
         if not unidade and m_p2:
             unidade = m_p2.unidade or ''
@@ -396,10 +397,7 @@ def _construir_series_eficiencia(
     horizonte: int,
 ) -> tuple[dict, float | None, list[dict]]:
     """Monta as séries projetadas de eficiência da ETE a partir dos parâmetros cadastrados no banco."""
-    params_ef = sorted({r.parametro for r in mapa_regras.values() if r.calcula_eficiencia})
-    for padrao_ef in ('DBO5,20', 'DQO', 'Sólidos Suspensos Totais'):
-        if padrao_ef not in params_ef:
-            params_ef.append(padrao_ef)
+    params_ef = LimiteLegal.listar_parametros_eficiencia()
 
     series_ef = {}
     ef_dbo_prox = None
@@ -409,7 +407,7 @@ def _construir_series_eficiencia(
         regra_ef = LimiteLegal.buscar_por_nome(p_ef, mapa_busca=mapa_regras)
         vals_ef = []
         for laudo in todos_laudos:
-            ef_item = next((e for e in laudo.eficiencias if e.parametro == p_ef), None)
+            ef_item = laudo.eficiencia_por_parametro.get(p_ef)
             vals_ef.append(sanitizar_float(ef_item.eficiencia_percentual) if ef_item else None)
         reg_ef = calcular_regressao_e_previsao(vals_ef, horizonte=horizonte, min_fisico=0.0, max_fisico=100.0)
         meta_min = regra_ef.eficiencia_minima_pct if regra_ef else None
@@ -445,7 +443,6 @@ def _construir_series_eficiencia(
 def _construir_serie_rio(
     nome_param: str,
     todos_laudos: list,
-    impactos_por_laudo: dict,
     mapa_regras: dict,
     rotulos_hist: list[str],
     rotulos_futuros: list[str],
@@ -457,8 +454,7 @@ def _construir_serie_rio(
     vals_p4 = []
     unidade = regra.unidade if regra else ''
     for laudo in todos_laudos:
-        imp_l = impactos_por_laudo.get(laudo.codigo_laudo, [])
-        item = next((i for i in imp_l if i['parametro'] == nome_param), None)
+        item = laudo.impacto_rio_por_parametro.get(nome_param)
         vals_p3.append(sanitizar_float(item['montante_p3']) if item else None)
         vals_p4.append(sanitizar_float(item['jusante_p4']) if item else None)
         if not unidade and item:
@@ -529,17 +525,14 @@ def obter_dados_tendencias(
     rotulos_todos = rotulos_hist + rotulos_futuros
 
     params_p2_set = set()
-    impactos_por_laudo = {}
     params_rio_set = set()
     for laudo in todos_laudos:
-        for m in laudo.medicoes:
-            if m.ponto_coleta == 'P2' and sanitizar_float(m.valor_medido) is not None:
-                params_p2_set.add(m.parametro)
-        imp_l = _calcular_impactos_rio_medicoes(laudo.medicoes, mapa_regras=mapa_regras)
-        impactos_por_laudo[laudo.codigo_laudo] = imp_l
-        for imp in imp_l:
+        for param_nome, med in laudo.p2_por_parametro.items():
+            if sanitizar_float(med.valor_medido) is not None:
+                params_p2_set.add(param_nome)
+        for param_nome, imp in laudo.impacto_rio_por_parametro.items():
             if sanitizar_float(imp.get('jusante_p4')) is not None:
-                params_rio_set.add(imp['parametro'])
+                params_rio_set.add(param_nome)
 
     parametros_p2 = sorted(params_p2_set)
     parametros_rio = sorted(params_rio_set)
@@ -596,7 +589,7 @@ def obter_dados_tendencias(
     series_rio_cache = {}
     for p_rio in parametros_rio:
         s_rio = _construir_serie_rio(
-            p_rio, todos_laudos, impactos_por_laudo, mapa_regras, rotulos_hist, rotulos_futuros, h
+            p_rio, todos_laudos, mapa_regras, rotulos_hist, rotulos_futuros, h
         )
         series_rio_cache[p_rio] = s_rio
         reg_r = s_rio['regressao_p4']

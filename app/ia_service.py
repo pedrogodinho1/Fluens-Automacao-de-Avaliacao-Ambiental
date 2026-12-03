@@ -43,6 +43,11 @@ _MAX_SESSOES_CHAT = 100
 _TTL_CHAT_SEGUNDOS = 6 * 3600
 
 _SSL_CONTEXT = ssl.create_default_context()
+_REGEX_ESPACOS_MODELO = re.compile(r'\s+')
+_REGEX_MODELO_GEMINI = re.compile(r'^[A-Za-z0-9._-]+$')
+_REGEX_MODELO_OUTROS = re.compile(r'^[A-Za-z0-9._:/-]+$')
+_REGEX_SEP_MODELOS = re.compile(r'[,;]+')
+_CACHE_STATUS_IA: tuple | None = None
 _COOLDOWN_LOCK = threading.RLock()
 _MODELOS_COOLDOWN: dict[str, float] = {}
 _CHAT_STORE = SessaoStoreLRU(
@@ -79,9 +84,9 @@ def _modelo_em_cooldown(modelo: str) -> bool:
 
 def _validar_nome_modelo(modelo: str, provedor: str = 'gemini') -> str:
     """Valida o identificador do modelo evitando injeção de caminho na URL do endpoint."""
-    limpo = re.sub(r'\s+', '-', (modelo or '').strip()).lower()
-    padrao = r'^[A-Za-z0-9._-]+$' if provedor == 'gemini' else r'^[A-Za-z0-9._:/-]+$'
-    if not limpo or not re.match(padrao, limpo):
+    limpo = _REGEX_ESPACOS_MODELO.sub('-', (modelo or '').strip()).lower()
+    padrao = _REGEX_MODELO_GEMINI if provedor == 'gemini' else _REGEX_MODELO_OUTROS
+    if not limpo or not padrao.match(limpo):
         raise ValueError("Nome do modelo de IA configurado no .env é inválido.")
     return limpo
 
@@ -141,7 +146,20 @@ def carregar_configuracao_ia() -> dict:
 
 
 def obter_status_ia() -> dict:
-    """Retorna metadados seguros da configuração de IA sem expor nenhuma API key."""
+    """Retorna metadados seguros da configuração de IA com cache reativo às variáveis de ambiente."""
+    global _CACHE_STATUS_IA
+    chave_env = (
+        os.environ.get('IA_PROVIDER'),
+        bool(os.environ.get('GEMINI_API_KEY')),
+        bool(os.environ.get('GROQ_API_KEY')),
+        bool(os.environ.get('OPENAI_API_KEY')),
+        os.environ.get('GEMINI_MODEL'),
+        os.environ.get('GROQ_MODEL'),
+        os.environ.get('OPENAI_MODEL'),
+    )
+    if _CACHE_STATUS_IA is not None and _CACHE_STATUS_IA[0] == chave_env:
+        return _CACHE_STATUS_IA[1]
+
     cfg = carregar_configuracao_ia()
     provedor = cfg['provedor_ativo']
     if cfg['ia_disponivel'] and provedor:
@@ -151,13 +169,15 @@ def obter_status_ia() -> dict:
         nome_prov = 'Não configurada'
         rotulo = 'IA não configurada (.env)'
 
-    return {
+    status = {
         'ia_disponivel': cfg['ia_disponivel'],
         'provedor': provedor or 'nenhum',
         'provedor_nome': nome_prov,
         'modelo': cfg['modelo'],
         'provedor_rotulo': rotulo,
     }
+    _CACHE_STATUS_IA = (chave_env, status)
+    return status
 
 
 def _obter_lista_modelos_gemini(modelo_principal: str) -> list[str]:
@@ -168,7 +188,7 @@ def _obter_lista_modelos_gemini(modelo_principal: str) -> list[str]:
     """
     bruto_env = (os.environ.get('GEMINI_FALLBACK_MODELS') or '').strip()
     if bruto_env:
-        reservas = [m.strip() for m in re.split(r'[,;]+', bruto_env) if m.strip()]
+        reservas = [m.strip() for m in _REGEX_SEP_MODELOS.split(bruto_env) if m.strip()]
     else:
         reservas = list(_GEMINI_FALLBACKS_PADRAO)
 

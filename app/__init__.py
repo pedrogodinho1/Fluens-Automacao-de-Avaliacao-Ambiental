@@ -25,6 +25,8 @@ app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get(
     f"sqlite:///{os.path.join(instance_dir, 'monitoramento.db')}"
 )
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+app.config['SEND_FILE_MAX_AGE_DEFAULT'] = 31536000
+app.json.sort_keys = False
 
 db = SQLAlchemy(app)
 

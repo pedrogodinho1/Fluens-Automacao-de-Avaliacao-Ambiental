@@ -21,6 +21,9 @@ _LOGGER = logging.getLogger(__name__)
 _REGEX_EMAIL = re.compile(
     r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$"
 )
+_REGEX_CONTROLE_CABECALHO = re.compile(r'[\r\n\x00-\x1f\x7f]+')
+_REGEX_ESPACOS_MULTI = re.compile(r'\s+')
+_REGEX_SEP_DESTINATARIOS = re.compile(r'[,;]+')
 _MAX_DESTINATARIOS = 20
 _MAX_ALERTAS_AUTO_POR_IMPORTACAO = 10
 _TIMEOUT_PADRAO_SEGUNDOS = 15
@@ -31,6 +34,8 @@ _ROTULOS_PROVEDOR = {
     'brevo': 'Brevo API (HTTPS)',
     'simulacao': 'Modo Simulação',
 }
+_SSL_CONTEXT = ssl.create_default_context()
+_CACHE_STATUS_EMAIL: tuple | None = None
 
 # Pool limitado evita abertura descontrolada de threads em múltiplas importações simultâneas
 _EMAIL_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix='ete-alerta-email')
@@ -38,8 +43,8 @@ _EMAIL_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix='ete-aler
 
 def _limpar_cabecalho(texto: str, max_len: int = 240) -> str:
     """Remove caracteres de controle e quebras de linha para evitar SMTP Header Injection."""
-    limpo = re.sub(r'[\r\n\x00-\x1f\x7f]+', ' ', str(texto or ''))
-    limpo = re.sub(r'\s+', ' ', limpo).strip()
+    limpo = _REGEX_CONTROLE_CABECALHO.sub(' ', str(texto or ''))
+    limpo = _REGEX_ESPACOS_MULTI.sub(' ', limpo).strip()
     return limpo[:max_len]
 
 
@@ -53,15 +58,15 @@ def validar_e_normalizar_destinatarios(destinatarios) -> tuple[list[str], list[s
         return [], []
 
     if isinstance(destinatarios, str):
-        itens_brutos = re.split(r'[,;]+', destinatarios)
+        itens_brutos = _REGEX_SEP_DESTINATARIOS.split(destinatarios)
     elif isinstance(destinatarios, (list, tuple, set)):
         itens_brutos = []
         for entrada in destinatarios:
             if entrada is None:
                 continue
-            itens_brutos.extend(re.split(r'[,;]+', str(entrada)))
+            itens_brutos.extend(_REGEX_SEP_DESTINATARIOS.split(str(entrada)))
     else:
-        itens_brutos = re.split(r'[,;]+', str(destinatarios))
+        itens_brutos = _REGEX_SEP_DESTINATARIOS.split(str(destinatarios))
 
     validos = []
     vistos = set()
@@ -155,7 +160,20 @@ def carregar_configuracao_email() -> dict:
 
 
 def obter_status_configuracao_email() -> dict:
-    """Retorna metadados seguros (sem credenciais) sobre a configuração de alertas para a interface."""
+    """Retorna metadados seguros (sem credenciais) com cache reativo às variáveis de ambiente."""
+    global _CACHE_STATUS_EMAIL
+    chave_env = (
+        os.environ.get('EMAIL_PROVIDER'),
+        bool(os.environ.get('RESEND_API_KEY')),
+        bool(os.environ.get('BREVO_API_KEY')),
+        bool(os.environ.get('SMTP_HOST')),
+        os.environ.get('ALERTA_EMAIL_DESTINATARIOS'),
+        os.environ.get('ALERTA_EMAIL_AUTO'),
+        os.environ.get('ALERTA_EMAIL_AUTO_ANEXAR_PDF'),
+    )
+    if _CACHE_STATUS_EMAIL is not None and _CACHE_STATUS_EMAIL[0] == chave_env:
+        return _CACHE_STATUS_EMAIL[1]
+
     cfg = carregar_configuracao_email()
     try:
         destinatarios_validos, _ = validar_e_normalizar_destinatarios(cfg['destinatarios_padrao_raw'])
@@ -163,7 +181,7 @@ def obter_status_configuracao_email() -> dict:
         destinatarios_validos = []
 
     provedor = cfg['provedor_ativo']
-    return {
+    status = {
         'provedor': provedor,
         'provedor_rotulo': _ROTULOS_PROVEDOR.get(provedor, 'Modo Simulação'),
         'modo_real': provedor != 'simulacao',
@@ -172,6 +190,8 @@ def obter_status_configuracao_email() -> dict:
         'auto_disparo': cfg['auto_disparo'],
         'auto_anexar_pdf': cfg['auto_anexar_pdf'],
     }
+    _CACHE_STATUS_EMAIL = (chave_env, status)
+    return status
 
 
 def montar_resumo_alerta_contexto(contexto: dict, anexar_pdf: bool = True) -> dict:
@@ -401,13 +421,12 @@ def _enviar_via_smtp(
             filename=_limpar_cabecalho(nome_pdf, max_len=150),
         )
 
-    ssl_context = ssl.create_default_context()
     if cfg['smtp_use_ssl']:
         with smtplib.SMTP_SSL(
             cfg['smtp_host'],
             cfg['smtp_port'],
             timeout=cfg['timeout'],
-            context=ssl_context,
+            context=_SSL_CONTEXT,
         ) as servidor:
             if cfg['smtp_user'] and cfg['smtp_password']:
                 servidor.login(cfg['smtp_user'], cfg['smtp_password'])
@@ -416,7 +435,7 @@ def _enviar_via_smtp(
         with smtplib.SMTP(cfg['smtp_host'], cfg['smtp_port'], timeout=cfg['timeout']) as servidor:
             servidor.ehlo()
             if cfg['smtp_use_tls']:
-                servidor.starttls(context=ssl_context)
+                servidor.starttls(context=_SSL_CONTEXT)
                 servidor.ehlo()
             if cfg['smtp_user'] and cfg['smtp_password']:
                 servidor.login(cfg['smtp_user'], cfg['smtp_password'])
@@ -460,7 +479,7 @@ def _enviar_via_resend(
         method='POST',
     )
     try:
-        with urllib.request.urlopen(req, timeout=cfg['timeout'], context=ssl.create_default_context()) as resp:
+        with urllib.request.urlopen(req, timeout=cfg['timeout'], context=_SSL_CONTEXT) as resp:
             if resp.status >= 400:
                 raise RuntimeError(f"Resend API retornou status HTTP {resp.status}.")
     except urllib.error.HTTPError as exc:
@@ -510,7 +529,7 @@ def _enviar_via_brevo(
         method='POST',
     )
     try:
-        with urllib.request.urlopen(req, timeout=cfg['timeout'], context=ssl.create_default_context()) as resp:
+        with urllib.request.urlopen(req, timeout=cfg['timeout'], context=_SSL_CONTEXT) as resp:
             if resp.status >= 400:
                 raise RuntimeError(f"Brevo API retornou status HTTP {resp.status}.")
     except urllib.error.HTTPError as exc:
