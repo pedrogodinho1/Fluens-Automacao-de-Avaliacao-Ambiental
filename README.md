@@ -45,7 +45,7 @@ O banco de referência local (`instance/monitoramento.db`) mantém cadastrados o
 - **Back-end:** Python 3.14, Flask, Flask-SQLAlchemy, SQLAlchemy e python-dotenv
 - **Banco de referência:** SQLite (`instance/monitoramento.db`)
 - **Processamento de dados e documentos:** pandas, openpyxl, pypdf e xhtml2pdf
-- **Front-end:** HTML5, Jinja2, Tailwind CSS, CSS customizado, JavaScript puro (Vanilla JS), Chart.js e ícones vetoriais no padrão Lucide SVG
+- **Front-end:** HTML5, Jinja2, Tailwind CSS v4 (compilado via Tailwind CLI), CSS customizado, JavaScript puro (Vanilla JS), Chart.js e ícones vetoriais no padrão Lucide SVG
 
 ## Estrutura do projeto
 
@@ -67,7 +67,10 @@ HACKATON/
 │   ├── tendencias_service.py         # Regressão linear (OLS), faixas de predição e Radar de Risco Preditivo
 │   ├── utils.py                      # Utilitários compartilhados (sessão LRU/TTL, rate limiter, env, logger e formatação)
 │   ├── static/
-│   │   ├── css/style.css             # Design system, grade blueprint, spinner, scroll e regras responsivas
+│   │   ├── css/
+│   │   │   ├── input.css             # Entrada do Tailwind CSS CLI (tema Evonik e diretórios monitorados)
+│   │   │   ├── style.css             # Design system, grade blueprint, spinner, scroll e regras responsivas
+│   │   │   └── tailwind.css          # Folha compilada e minificada pelo Tailwind CLI
 │   │   ├── images/
 │   │   │   ├── icon.svg              # Ícone principal da aplicação e favicon
 │   │   │   └── tubo-de-ensaio.png    # Ilustração exibida na página personalizada de erro
@@ -76,11 +79,10 @@ HACKATON/
 │   │       ├── assistente_ia.js      # Chat interativo e diagnóstico executivo do Assistente IA
 │   │       ├── dashboard.js          # Lógica interativa, filtros via API JSON e gráficos Chart.js do Dashboard
 │   │       ├── loader-init.js        # Restaura e limpa o overlay de carregamento sem scripts inline
-│   │       ├── tailwind-config.js    # Configuração de tema e fontes do Tailwind CSS
 │   │       └── tendencias.js         # Filtros dinâmicos e gráficos Chart.js de tendências e previsões
 │   └── templates/
 │       ├── _alerta_email_panel.html  # Partial do painel de disparo e pré-visualização de alertas por e-mail
-│       ├── _head_assets.html         # Partial compartilhado de favicon, fontes, Tailwind e configuração
+│       ├── _head_assets.html         # Partial compartilhado de favicon, fontes e Tailwind CSS compilado
 │       ├── _historico_laudos.html    # Partial compartilhado da tabela de campanhas carregadas na sessão
 │       ├── _parecer_preliminar.html  # Partial do card de parecer preliminar automático e plano de ação
 │       ├── _relatorio_macros.html    # Macros Jinja2 de badges e tabelas do parecer técnico
@@ -102,6 +104,8 @@ HACKATON/
 ├── .gitattributes                    # Padronização de finais de linha (LF/CRLF) e arquivos binários
 ├── iniciar.bat                       # Atalho Windows para criar .venv, instalar dependências, iniciar DB e abrir o site
 ├── init_db.py                        # Script de criação e carga inicial das normas e limites legais
+├── package.json                      # Scripts npm e dependências de desenvolvimento do Tailwind CLI
+├── package-lock.json                 # Trava de versões dos pacotes Node do Tailwind CLI
 ├── run.py                            # Ponto de entrada do servidor Flask
 └── requirements.txt                  # Dependências Python do projeto
 ```
@@ -110,6 +114,7 @@ HACKATON/
 
 ### Pré-requisitos
 - Python 3.10 ou superior instalado
+- Node.js 20 ou superior (necessário apenas para recompilar o Tailwind CSS ao alterar templates ou estilos; o arquivo compilado `app/static/css/tailwind.css` já acompanha o repositório)
 
 ### Inicialização rápida no Windows
 
@@ -139,6 +144,21 @@ Para subir a aplicação automaticamente (criação de `.venv`, instalação de 
    ```
 
 5. Acesse no navegador: `http://127.0.0.1:5000`
+
+### Compilação do Tailwind CSS (desenvolvimento front-end)
+
+O arquivo `app/static/css/tailwind.css` já fica versionado pronto para uso. Se você adicionar ou alterar classes utilitárias nos templates HTML ou arquivos JS, instale as dependências Node e execute o Tailwind CLI:
+
+```powershell
+npm install
+npm run css:build
+```
+
+Para recompilar automaticamente enquanto edita o front-end:
+
+```powershell
+npm run css:watch
+```
 
 ### Variáveis de ambiente opcionais (`.env`)
 

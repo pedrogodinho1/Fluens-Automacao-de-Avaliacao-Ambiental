@@ -1,0 +1,14 @@
+{
+  "name": "hackaton-automacao-evonik",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Build do Tailwind CSS via CLI para o Sistema de Avaliação Ambiental - ETE Evonik",
+  "scripts": {
+    "css:build": "tailwindcss -i ./app/static/css/input.css -o ./app/static/css/tailwind.css --minify",
+    "css:watch": "tailwindcss -i ./app/static/css/input.css -o ./app/static/css/tailwind.css --watch"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
+  }
+}

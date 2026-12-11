@@ -1,5 +1,7 @@
 /* Design system da estação ETE Evonik: tokens de marca, grade blueprint e componentes */
 
+@layer theme, base, components, utilities;
+
 :root {
     --evonik-primary: #971E84;
     --evonik-hover: #7e186e;
@@ -15,6 +17,7 @@
     --text-subtle: #94a3b8;
 }
 
+@layer components {
 .blueprint-grid {
     background-color: var(--surface-bg);
     background-size: 28px 28px;
@@ -156,14 +159,21 @@
     text-decoration: none;
 }
 
-.btn-industrial-primary:hover {
+.btn-industrial-primary:hover:not(:disabled) {
     background: var(--evonik-hover);
     transform: translateY(-1px);
     box-shadow: 0 2px 5px rgba(151, 30, 132, 0.28);
 }
 
-.btn-industrial-primary:active {
+.btn-industrial-primary:active:not(:disabled) {
     transform: translateY(0);
+}
+
+.btn-industrial-primary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
 }
 
 .btn-industrial-secondary {
@@ -183,10 +193,15 @@
     text-decoration: none;
 }
 
-.btn-industrial-secondary:hover {
+.btn-industrial-secondary:hover:not(:disabled) {
     background: #f8fafc;
     color: #0f172a;
     border-color: var(--border-strong);
+}
+
+.btn-industrial-secondary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .btn-industrial-danger {
@@ -205,9 +220,14 @@
     text-decoration: none;
 }
 
-.btn-industrial-danger:hover {
+.btn-industrial-danger:hover:not(:disabled) {
     background: #fee2e2;
     border-color: #fca5a5;
+}
+
+.btn-industrial-danger:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
 }
 
 .lab-table {
@@ -330,6 +350,12 @@
     box-shadow: 0 0 0 3px rgba(151, 30, 132, 0.1);
 }
 
+.table-search-input:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    background: #f8fafc;
+}
+
 .page-loader-overlay {
     position: fixed;
     inset: 0;
@@ -361,6 +387,35 @@
     border-top-color: var(--evonik-primary);
     animation: evonik-spin 0.72s linear infinite;
     flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+    .nav-segment-item {
+        padding: 6px 10px;
+        font-size: 0.7rem;
+        gap: 4px;
+    }
+
+    .station-card-header {
+        padding: 12px 14px;
+    }
+
+    .station-card-body {
+        padding: 14px;
+    }
+
+    .industrial-dropzone {
+        padding: 20px 14px;
+    }
+
+    .telemetry-value {
+        font-size: 1.375rem;
+    }
+
+    .table-search-input {
+        width: 100%;
+    }
+}
 }
 
 @keyframes evonik-spin {
@@ -395,33 +450,5 @@
     * {
         scrollbar-width: thin;
         scrollbar-color: #d5dde7 transparent;
-    }
-}
-
-@media (max-width: 640px) {
-    .nav-segment-item {
-        padding: 6px 10px;
-        font-size: 0.7rem;
-        gap: 4px;
-    }
-
-    .station-card-header {
-        padding: 12px 14px;
-    }
-
-    .station-card-body {
-        padding: 14px;
-    }
-
-    .industrial-dropzone {
-        padding: 20px 14px;
-    }
-
-    .telemetry-value {
-        font-size: 1.375rem;
-    }
-
-    .table-search-input {
-        width: 100%;
     }
 }

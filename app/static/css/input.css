@@ -1,0 +1,28 @@
+/* Folha de entrada do Tailwind CSS CLI: tema da marca Evonik e diretorios monitorados */
+@import "tailwindcss" source(none);
+
+@source "../../templates";
+@source "../js";
+@source not "../../templates/email_alerta.html";
+@source not "../../templates/relatorio_pdf.html";
+
+/* Mantem hover ativo em qualquer dispositivo com ponteiro, como no Tailwind v3 */
+@custom-variant hover (&:hover);
+
+@theme {
+    --font-sans: "Inter", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", monospace;
+
+    --color-evonik: #971E84;
+    --color-evonik-hover: #7e186e;
+    --color-evonik-dark: #601053;
+    --color-evonik-tint: #fdf5fb;
+    --color-evonik-border: #f2cbe9;
+}
+
+@layer base {
+    button:not(:disabled),
+    [role="button"]:not(:disabled) {
+        cursor: pointer;
+    }
+}

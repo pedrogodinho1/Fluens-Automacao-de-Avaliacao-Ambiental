@@ -24,7 +24,7 @@ O objetivo do sistema é substituir o processo manual de conferência de laudos 
 - **Processamento de Planilhas:** pandas e openpyxl
 - **Processamento e Leitura de PDF:** pypdf (7.1.1)
 - **Geração de Relatórios PDF:** xhtml2pdf
-- **Front-end e Estilização:** HTML5 semântico, Jinja2, Tailwind CSS via CDN oficial e Chart.js
+- **Front-end e Estilização:** HTML5 semântico, Jinja2, Tailwind CSS v4 compilado via Tailwind CLI (Node.js), CSS customizado e Chart.js
 - **Tipografia:** Inter (sans-serif) e JetBrains Mono (código e métricas)
 
 ---
@@ -65,7 +65,10 @@ HACKATON/
 │   ├── tendencias_service.py         # Regressão linear (OLS), intervalo de predição e Radar de Risco Preditivo
 │   ├── utils.py                      # Utilitários compartilhados (sessão LRU/TTL, rate limiter, env, logger e formatação)
 │   ├── static/
-│   │   ├── css/style.css             # Design system, grade blueprint, cards, tabelas e badges
+│   │   ├── css/
+│   │   │   ├── input.css             # Entrada do Tailwind CSS CLI com tema Evonik e escopo de varredura
+│   │   │   ├── style.css             # Design system, grade blueprint, cards, tabelas e badges (@layer components)
+│   │   │   └── tailwind.css          # Folha compilada e minificada pelo Tailwind CLI
 │   │   ├── images/
 │   │   │   ├── icon.svg              # Ícone principal da aplicação e favicon
 │   │   │   └── tubo-de-ensaio.png    # Ilustração exibida na página de erro
@@ -74,11 +77,10 @@ HACKATON/
 │   │       ├── assistente_ia.js      # Chat interativo e diagnóstico executivo do Assistente IA
 │   │       ├── dashboard.js          # Lógica interativa do Dashboard Ambiental e gráficos Chart.js
 │   │       ├── loader-init.js        # Controle inicial/limpeza do overlay de carregamento
-│   │       ├── tailwind-config.js    # Configuração do tema e tipografia do Tailwind CSS
 │   │       └── tendencias.js         # Filtros dinâmicos e gráficos Chart.js de tendências e previsões
 │   └── templates/
 │       ├── _alerta_email_panel.html  # Partial do painel de disparo e pré-visualização de alertas por e-mail
-│       ├── _head_assets.html         # Partial compartilhado de favicon, fontes e Tailwind CSS
+│       ├── _head_assets.html         # Partial compartilhado de favicon, fontes e Tailwind CSS compilado
 │       ├── _historico_laudos.html    # Partial compartilhado do histórico de campanhas da sessão
 │       ├── _parecer_preliminar.html  # Partial do parecer preliminar automático e plano de ação
 │       ├── _relatorio_macros.html    # Macros Jinja2 de badges e tabelas do parecer técnico
@@ -100,6 +102,8 @@ HACKATON/
 ├── .gitattributes                    # Normalização de finais de linha (LF/CRLF) e binários
 ├── iniciar.bat                       # Atalho Windows para criar .venv, instalar dependências e subir o servidor
 ├── init_db.py                        # Seed de pontos de coleta, legislações e 22 limites legais
+├── package.json                      # Scripts npm (css:build e css:watch) e dependências do Tailwind CLI
+├── package-lock.json                 # Trava de versões dos pacotes Node do Tailwind CLI
 ├── run.py                            # Ponto de entrada para execução da aplicação Flask
 └── requirements.txt                  # Dependências do projeto
 ```
