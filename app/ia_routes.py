@@ -17,13 +17,11 @@ ia_rate_limiter = RateLimiterSessao(max_requisicoes=20, janela_segundos=60)
 
 @ia_bp.app_context_processor
 def injetar_config_ia():
-    """Disponibiliza metadados seguros da configuração de IA nos templates."""
     return {'ia_config': obter_status_ia()}
 
 
 @ia_bp.route('/assistente-ia')
 def assistente_ia():
-    """Exibe a página interativa do Assistente IA Ambiental conectado aos laudos da sessão."""
     campanhas = listar_laudos_sessao(ordem_desc=True)
     campanha_selecionada = request.args.get('campanha', 'todas')
     codigos_validos = {c.codigo_laudo for c in campanhas}
@@ -40,13 +38,12 @@ def assistente_ia():
 
 @ia_bp.route('/api/ia/status')
 def api_ia_status():
-    """Retorna o status seguro da integração de IA (provedor, modelo e disponibilidade)."""
     return jsonify(obter_status_ia()), 200
 
 
 @ia_bp.route('/api/ia/perguntar', methods=['POST'])
 def api_ia_perguntar():
-    """Responde perguntas livres sobre os laudos da sessão via IA (protegido por CSRF e rate limit)."""
+    """Responde perguntas sobre os laudos da sessão via IA com rate limit."""
     if not ia_rate_limiter.permitir('ia'):
         return jsonify({'erro': 'Muitas consultas em sequência. Aguarde alguns instantes e tente novamente.'}), 429
 
@@ -70,7 +67,6 @@ def api_ia_perguntar():
 
 @ia_bp.route('/api/ia/diagnostico', methods=['POST'])
 def api_ia_diagnostico():
-    """Gera um diagnóstico executivo consolidado das campanhas carregadas na sessão."""
     if not ia_rate_limiter.permitir('ia'):
         return jsonify({'erro': 'Muitas solicitações em sequência. Aguarde alguns instantes e tente novamente.'}), 429
 
@@ -93,7 +89,6 @@ def api_ia_diagnostico():
 
 @ia_bp.route('/api/ia/limpar', methods=['POST'])
 def api_ia_limpar():
-    """Limpa o histórico de conversa do Assistente IA na sessão atual."""
     limpar_historico_chat()
     if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return jsonify({'sucesso': True}), 200

@@ -39,7 +39,7 @@
             <tbody class="font-mono">
                 {% for c in campanhas %}
                 <tr data-searchable="true">
-                    <td class="font-bold text-[#971E84]">{{ c.codigo_laudo }}</td>
+                    <td class="font-bold text-[#0284C7]">{{ c.codigo_laudo }}</td>
                     <td>
                         <span class="stamp-badge stamp-info">{{ c.campanha_mes }}</span>
                     </td>
@@ -48,7 +48,7 @@
                     <td class="text-slate-500">{{ c.medicoes|length }} registros</td>
                     <td class="text-right space-x-2 whitespace-nowrap">
                         <a href="{{ url_for('ver_relatorio', codigo_laudo=c.codigo_laudo) }}"
-                           class="text-[#971E84] hover:text-[#7e186e] font-semibold text-xs transition-colors">
+                           class="text-[#0284C7] hover:text-[#0369A1] font-semibold text-xs transition-colors">
                             Abrir Parecer
                         </a>
                         <span class="text-slate-300">|</span>

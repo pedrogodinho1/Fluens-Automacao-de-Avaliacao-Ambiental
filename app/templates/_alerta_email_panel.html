@@ -76,7 +76,7 @@
                     type="text"
                     name="destinatarios"
                     value="{{ email_alerta_config.destinatarios_padrao }}"
-                    placeholder="engenharia@evonik.com, ambiental@evonik.com"
+                    placeholder="engenharia@empresa.com, ambiental@empresa.com"
                     required
                     class="table-search-input w-full"
                 >
@@ -89,7 +89,7 @@
                         name="anexar_pdf"
                         value="1"
                         checked
-                        class="rounded border-slate-300 text-[#971E84] accent-[#971E84] focus:ring-[#971E84]"
+                        class="rounded border-slate-300 text-[#0284C7] accent-[#0284C7] focus:ring-[#0284C7]"
                     >
                     <span>Anexar Laudo Técnico oficial em PDF</span>
                 </label>
@@ -121,7 +121,7 @@
             <a href="{{ url_for('alertas.previsualizar_alerta_email', codigo_laudo=item.codigo) }}"
                target="_blank"
                rel="noopener noreferrer"
-               class="text-[#971E84] hover:underline">
+               class="text-[#0284C7] hover:underline">
                 {{ item.mes }}
             </a>
             {% endfor %}

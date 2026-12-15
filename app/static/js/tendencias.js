@@ -66,10 +66,6 @@ document.addEventListener('DOMContentLoaded', function () {
         return new Array(tamanho).fill(valor);
     }
 
-    /**
-     * Renderiza o gráfico de tendência e projeção do parâmetro selecionado em P2
-     * com faixa de predição (~80%) e linhas dos limites legais aplicáveis.
-     */
     function renderizarGraficoP2(dados) {
         const canvas = document.getElementById('grafico-tendencia-p2');
         if (!canvas || !dados.serie_p2 || !dados.serie_p2.rotulos_todos) return;
@@ -89,8 +85,8 @@ document.addEventListener('DOMContentLoaded', function () {
             {
                 label: 'Faixa Superior (~80%)',
                 data: bandaSup,
-                borderColor: 'rgba(151, 30, 132, 0.18)',
-                backgroundColor: 'rgba(151, 30, 132, 0.09)',
+                borderColor: 'rgba(2, 132, 199, 0.18)',
+                backgroundColor: 'rgba(2, 132, 199, 0.09)',
                 borderWidth: 1,
                 pointRadius: 0,
                 fill: '+1',
@@ -99,7 +95,7 @@ document.addEventListener('DOMContentLoaded', function () {
             {
                 label: 'Faixa Inferior (~80%)',
                 data: bandaInf,
-                borderColor: 'rgba(151, 30, 132, 0.18)',
+                borderColor: 'rgba(2, 132, 199, 0.18)',
                 borderWidth: 1,
                 pointRadius: 0,
                 fill: false,
@@ -108,8 +104,8 @@ document.addEventListener('DOMContentLoaded', function () {
             {
                 label: `Histórico Real P2 (${s.unidade})`,
                 data: arrHist,
-                borderColor: '#971E84',
-                backgroundColor: '#971E84',
+                borderColor: '#0284C7',
+                backgroundColor: '#0284C7',
                 borderWidth: 2.5,
                 pointRadius: 4,
                 pointHoverRadius: 6,
@@ -118,8 +114,8 @@ document.addEventListener('DOMContentLoaded', function () {
             {
                 label: `Previsão Tendência (${s.unidade})`,
                 data: arrPrev,
-                borderColor: '#7c3aed',
-                backgroundColor: '#7c3aed',
+                borderColor: '#0891b2',
+                backgroundColor: '#0891b2',
                 borderDash: [6, 5],
                 borderWidth: 2.5,
                 pointRadius: 4,
@@ -177,9 +173,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    /**
-     * Renderiza a evolução histórica e a projeção das taxas de remoção da ETE frente à meta de DBO.
-     */
     function renderizarGraficoEficiencia(dados) {
         const canvas = document.getElementById('grafico-tendencia-eficiencia');
         if (!canvas || !dados.eficiencias_ete || !dados.eficiencias_ete.rotulos_todos) return;
@@ -187,8 +180,8 @@ document.addEventListener('DOMContentLoaded', function () {
         const ef = dados.eficiencias_ete;
         const labels = ef.rotulos_todos;
         const cores = {
-            'DBO5,20': '#971E84',
-            'DQO': '#0284c7',
+            'DBO5,20': '#0284C7',
+            'DQO': '#475569',
             'Sólidos Suspensos Totais': '#059669',
         };
         const datasets = [];
@@ -255,9 +248,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    /**
-     * Renderiza o comparativo P3 vs P4 e a projeção futura de Jusante frente à CONAMA 357 Classe 2.
-     */
     function renderizarGraficoRio(dados) {
         const canvas = document.getElementById('grafico-tendencia-rio');
         if (!canvas || !dados.serie_rio || !dados.serie_rio.rotulos_todos) return;
@@ -273,8 +263,8 @@ document.addEventListener('DOMContentLoaded', function () {
             {
                 label: `Montante P3 (${r.unidade})`,
                 data: histP3,
-                borderColor: '#0284c7',
-                backgroundColor: '#0284c7',
+                borderColor: '#64748b',
+                backgroundColor: '#64748b',
                 borderWidth: 2,
                 pointRadius: 3,
                 tension: 0.2,
@@ -282,8 +272,8 @@ document.addEventListener('DOMContentLoaded', function () {
             {
                 label: `Jusante P4 Real (${r.unidade})`,
                 data: arrHist,
-                borderColor: '#971E84',
-                backgroundColor: '#971E84',
+                borderColor: '#0284C7',
+                backgroundColor: '#0284C7',
                 borderWidth: 2.5,
                 pointRadius: 4,
                 tension: 0.2,
@@ -375,7 +365,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const efVal = k.eficiencia_dbo_prevista;
             const temEf = efVal !== null && efVal !== undefined && Number.isFinite(Number(efVal));
             elDbo.textContent = temEf ? `${Number(efVal).toFixed(1)}%` : '--';
-            const corDbo = temEf && Number(efVal) < metaDbo ? 'text-rose-600' : 'text-[#971E84]';
+            const corDbo = temEf && Number(efVal) < metaDbo ? 'text-rose-600' : 'text-[#0284C7]';
             elDbo.className = `telemetry-value ${corDbo}`;
         }
         if (elDboSub) {
@@ -418,7 +408,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 tdMes.textContent = row.mes;
 
                 const tdPrev = document.createElement('td');
-                tdPrev.className = 'font-mono font-bold text-[#971E84]';
+                tdPrev.className = 'font-mono font-bold text-[#0284C7]';
                 tdPrev.textContent = row.previsto !== null && row.previsto !== undefined ? `${row.previsto} ${s.unidade || ''}` : '--';
 
                 const tdFaixa = document.createElement('td');
@@ -466,7 +456,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         { txt: item.escopo, cls: 'text-slate-500 font-mono text-[11px]' },
                         { txt: item.parametro, cls: 'font-semibold text-slate-900' },
                         { txt: `${item.ultimo_valor} ${item.unidade}`, cls: 'font-mono text-slate-700' },
-                        { txt: `${item.proximo_previsto} ${item.unidade}`, cls: 'font-mono font-bold text-[#971E84]' },
+                        { txt: `${item.proximo_previsto} ${item.unidade}`, cls: 'font-mono font-bold text-[#0284C7]' },
                         { txt: `${item.direcao} (${formatarSlope(item.slope)})`, cls: 'font-mono text-slate-700' },
                         { txt: Number(item.r2).toFixed(2), cls: 'font-mono text-slate-500' },
                         { txt: item.limite_texto, cls: 'font-mono text-slate-600' },

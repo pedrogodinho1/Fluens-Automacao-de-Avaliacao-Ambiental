@@ -22,7 +22,6 @@ from app.utils import formatar_variacao_numerica, sanitizar_slug_arquivo
 
 
 def gerar_csrf_token() -> str:
-    """Gera ou recupera o token CSRF vinculado à sessão do navegador."""
     token = session.get('csrf_token')
     if not token:
         token = secrets.token_hex(32)
@@ -47,7 +46,6 @@ _TIPOS_COMPRIMIVEIS = (
 
 
 def _sanitizar_nome_arquivo(nome: str, fallback: str = 'arquivo') -> str:
-    """Remove componentes de caminho e caracteres de controle do nome do arquivo enviado."""
     bruto = str(nome or '').replace('\\', '/')
     base = os.path.basename(bruto)
     limpo = _REGEX_NOME_ARQUIVO_CTRL.sub('', base).strip()
@@ -114,18 +112,15 @@ def validar_assinatura_arquivo(arquivo, tipo: str) -> bool:
 
 @app.template_filter('formatar_delta')
 def formatar_delta_filtro(valor) -> str:
-    """Formata variações numéricas com sinal preservando precisão para metais-traço (ex.: Hg 0,0002)."""
     return formatar_variacao_numerica(valor)
 
 
 @app.context_processor
 def injetar_csrf_token():
-    """Disponibiliza a função csrf_token() em todos os templates Jinja2."""
     return {'csrf_token': gerar_csrf_token}
 
 
 def _redirecionar_origem(origem: str):
-    """Redireciona de forma segura para uma rota interna permitida conforme a origem do formulário."""
     if origem == 'dashboard':
         return redirect(url_for('dashboard'))
     if origem == 'importar_pdf':
@@ -197,7 +192,6 @@ def aplicar_cabecalhos_seguranca(response):
 
 @app.route('/')
 def index():
-    """Exibe a página inicial de importação de planilhas Excel e as campanhas da sessão."""
     campanhas = listar_laudos_sessao(ordem_desc=True)
     return render_template('index.html', campanhas=campanhas)
 
@@ -281,7 +275,6 @@ def importar_pdf():
 
 @app.route('/dashboard')
 def dashboard():
-    """Exibe o Dashboard Ambiental consolidado com KPIs, gráficos dinâmicos e alertas."""
     campanha = request.args.get('campanha', 'todas')
     parametro = request.args.get('parametro', '')
     dados = obter_dados_dashboard(campanha_filtro=campanha, parametro_filtro=parametro)
@@ -290,7 +283,6 @@ def dashboard():
 
 @app.route('/api/dashboard')
 def api_dashboard():
-    """Endpoint JSON para atualização interativa dos filtros e gráficos no Dashboard."""
     campanha = request.args.get('campanha', 'todas')
     parametro = request.args.get('parametro', '')
     dados = obter_dados_dashboard(campanha_filtro=campanha, parametro_filtro=parametro)
@@ -324,14 +316,12 @@ def baixar_relatorio_pdf(codigo_laudo):
 
 @app.route('/relatorio/<path:codigo_laudo>')
 def ver_relatorio(codigo_laudo):
-    """Carrega os dados de uma campanha já gravada na sessão e exibe o parecer em HTML."""
     contexto = obter_contexto_relatorio(codigo_laudo)
     return render_template('relatorio.html', **contexto)
 
 
 @app.route('/laudo/<path:codigo_laudo>/excluir', methods=['POST'])
 def excluir_laudo_rota(codigo_laudo):
-    """Exclui uma campanha específica da sessão atual."""
     origem = request.form.get('origem', 'index')
     try:
         removido = excluir_laudo(codigo_laudo)
@@ -348,7 +338,6 @@ def excluir_laudo_rota(codigo_laudo):
 
 @app.route('/laudos/limpar', methods=['POST'])
 def limpar_laudos_rota():
-    """Limpa todos os laudos importados da sessão, preservando normas e parâmetros de referência."""
     origem = request.form.get('origem', 'index')
     try:
         total = limpar_todos_laudos()
@@ -365,7 +354,6 @@ def limpar_laudos_rota():
 
 @app.errorhandler(413)
 def arquivo_muito_grande(_error):
-    """Trata uploads acima do limite configurado de 16 MB com retorno amigável."""
     mensagem = "O arquivo enviado excede o limite máximo permitido de 16 MB."
     if request.path.startswith('/api/'):
         return jsonify({'erro': mensagem}), 413
@@ -405,7 +393,6 @@ def erro_http_generico(error: HTTPException):
 
 @app.errorhandler(500)
 def erro_interno_servidor(error):
-    """Registra falhas internas inesperadas no log e exibe tela amigável de erro 500."""
     app.logger.exception("Erro interno não tratado: %s", error)
     if request.path.startswith('/api/'):
         return jsonify({'erro': _MENSAGENS_API_HTTP[500]}), 500

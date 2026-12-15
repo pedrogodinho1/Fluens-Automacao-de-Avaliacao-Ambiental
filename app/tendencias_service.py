@@ -13,7 +13,6 @@ _REGEX_CAMPANHA_YM = re.compile(r'^(\d{4})[-/](\d{2})')
 
 
 def _normalizar_horizonte(valor) -> int:
-    """Restringe o horizonte de projeção entre 1 e 6 meses."""
     try:
         h = int(valor)
     except (TypeError, ValueError):
@@ -22,13 +21,11 @@ def _normalizar_horizonte(valor) -> int:
 
 
 def _avancar_mes(ano: int, mes: int, deslocamento: int) -> tuple[int, int]:
-    """Avança (ano, mês) em um número inteiro de meses tratando viradas de ano."""
     total = (ano * 12 + (mes - 1)) + deslocamento
     return total // 12, (total % 12) + 1
 
 
 def _gerar_rotulos_futuros(todos_laudos: list, horizonte: int) -> list[str]:
-    """Gera rótulos mensais futuros (YYYY-MM) a partir da última campanha carregada."""
     if not todos_laudos:
         hoje = date.today()
         return [f"{a:04d}-{m:02d}" for a, m in (_avancar_mes(hoje.year, hoje.month, k) for k in range(1, horizonte + 1))]
@@ -62,7 +59,6 @@ def _arredondar_valor(valor: float, referencia: float | None = None) -> float:
 
 
 def _limitar_fisico(valor: float, min_fisico: float | None, max_fisico: float | None) -> float:
-    """Mantém previsões dentro dos limites físicos plausíveis do parâmetro."""
     if min_fisico is not None and valor < min_fisico:
         valor = min_fisico
     if max_fisico is not None and valor > max_fisico:

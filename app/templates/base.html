@@ -3,127 +3,203 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}Monitoramento de Efluentes - ETE Evonik{% endblock %}</title>
+    <title>{% block title %}Fluens - Sistema de Avaliação Ambiental{% endblock %}</title>
 {% include '_head_assets.html' %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='8') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='11') }}">
+    <script src="{{ url_for('static', filename='js/sidebar-init.js', v='1') }}"></script>
 </head>
-<body class="flex flex-col min-h-full font-sans text-slate-800 antialiased blueprint-grid selection:bg-[#971E84] selection:text-white overflow-x-hidden">
+<body class="min-h-full font-sans text-slate-800 antialiased blueprint-grid selection:bg-[#0284C7] selection:text-white overflow-x-hidden">
 
-    <header class="station-header sticky top-0 z-50">
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 flex flex-col md:flex-row md:items-center md:justify-between py-2.5 md:py-0 md:h-16 gap-2.5 md:gap-3">
-            
-            <div class="flex items-center space-x-3">
-                <a href="{{ url_for('index') }}" class="flex items-center space-x-3 text-slate-900 group">
-                    <img src="{{ url_for('static', filename='images/icon.svg') }}"
-                         alt="Monitoramento de Efluentes"
-                         class="w-8 h-8 rounded-lg shadow-xs shrink-0">
-                    <div>
-                        <div class="flex items-center space-x-2">
-                            <span class="font-bold text-sm tracking-tight text-slate-900 group-hover:text-[#971E84] transition-colors">Evonik ETE</span>
-                        </div>
-                        <p class="text-[11px] text-slate-500 font-mono leading-none mt-0.5">Sistema de Avaliação Ambiental</p>
+    <header class="mobile-topbar lg:hidden sticky top-0 z-30">
+        <div class="px-4 h-14 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <button type="button"
+                        id="sidebar-mobile-open"
+                        aria-label="Abrir menu lateral"
+                        aria-controls="app-sidebar"
+                        aria-expanded="false"
+                        class="sidebar-icon-btn shrink-0">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <line x1="4" y1="6" x2="20" y2="6"/>
+                        <line x1="4" y1="12" x2="20" y2="12"/>
+                        <line x1="4" y1="18" x2="20" y2="18"/>
+                    </svg>
+                </button>
+
+                <a href="{{ url_for('index') }}" class="flex items-center gap-2.5 text-slate-900 min-w-0 group">
+                    <img src="{{ url_for('static', filename='images/fluens-logo.png', v='1') }}"
+                         alt="Fluens"
+                         class="w-7 h-7 object-contain shrink-0">
+                    <div class="min-w-0">
+                        <span class="block font-bold text-sm tracking-tight text-slate-900 group-hover:text-[#0284C7] transition-colors truncate leading-tight">Fluens</span>
+                        <span class="block text-[10px] text-slate-500 font-mono truncate leading-none mt-0.5">Sistema de Avaliação Ambiental</span>
                     </div>
                 </a>
             </div>
-
-            <nav class="nav-segment-container w-full md:w-auto">
-                <a href="{{ url_for('index') }}"
-                   class="nav-segment-item flex-1 md:flex-none justify-center {% if request.endpoint == 'index' %}active{% endif %}">
-                    <svg class="shrink-0" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                        <polyline points="14 2 14 8 20 8"/>
-                        <line x1="8" y1="13" x2="16" y2="13"/>
-                        <line x1="8" y1="17" x2="16" y2="17"/>
-                        <polyline points="10 9 9 9 8 9"/>
-                    </svg>
-                    <span class="sm:hidden">Excel</span>
-                    <span class="hidden sm:inline">Relatório de Excel</span>
-                </a>
-                <a href="{{ url_for('importar_pdf') }}"
-                   class="nav-segment-item flex-1 md:flex-none justify-center {% if request.endpoint == 'importar_pdf' %}active{% endif %}">
-                    <svg class="shrink-0" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                        <polyline points="14 2 14 8 20 8"/>
-                        <path d="M9 15h6"/>
-                        <path d="M9 11h6"/>
-                    </svg>
-                    <span class="sm:hidden">PDF</span>
-                    <span class="hidden sm:inline">Leitor de PDF</span>
-                </a>
-                <a href="{{ url_for('dashboard') }}"
-                   class="nav-segment-item flex-1 md:flex-none justify-center {% if request.endpoint == 'dashboard' %}active{% endif %}">
-                    <svg class="shrink-0" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M3 3v18h18"/>
-                        <path d="M18 17V9"/>
-                        <path d="M13 17V5"/>
-                        <path d="M8 17v-3"/>
-                    </svg>
-                    <span class="sm:hidden">Dashboard</span>
-                    <span class="hidden sm:inline">Dashboard Ambiental</span>
-                </a>
-                <a href="{{ url_for('tendencias.tendencias') }}"
-                   class="nav-segment-item flex-1 md:flex-none justify-center {% if request.endpoint == 'tendencias.tendencias' %}active{% endif %}">
-                    <svg class="shrink-0" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/>
-                        <polyline points="16 7 22 7 22 13"/>
-                    </svg>
-                    <span class="sm:hidden">Previsões</span>
-                    <span class="hidden sm:inline">Tendências</span>
-                </a>
-                <a href="{{ url_for('ia.assistente_ia') }}"
-                   class="nav-segment-item flex-1 md:flex-none justify-center {% if request.endpoint == 'ia.assistente_ia' %}active{% endif %}">
-                    <svg class="shrink-0" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"/>
-                    </svg>
-                    <span class="sm:hidden">IA</span>
-                    <span class="hidden sm:inline">Assistente IA</span>
-                </a>
-            </nav>
         </div>
     </header>
 
-    <div id="flash-container" class="max-w-6xl mx-auto px-4 sm:px-6 pt-4 w-full">
-        {% with messages = get_flashed_messages(with_categories=true) %}
-            {% if messages %}
-                {% for category, message in messages %}
-                    <div data-flash-alert class="mb-4 p-3.5 rounded-lg border text-xs font-medium flex items-center justify-between gap-3 transition-all duration-200 {% if category == 'error' %}bg-rose-50 border-rose-200 text-rose-800{% else %}bg-emerald-50 border-emerald-200 text-emerald-800{% endif %}" role="alert">
-                        <div class="flex items-center space-x-2">
-                            <span class="font-bold">{% if category == 'error' %}[ERRO]{% else %}[SUCESSO]{% endif %}</span>
-                            <span>{{ message }}</span>
-                        </div>
-                        <button type="button"
-                                data-flash-dismiss
-                                aria-label="Fechar alerta"
-                                title="Fechar"
-                                class="p-1 rounded transition-colors shrink-0 {% if category == 'error' %}text-rose-500 hover:text-rose-800 hover:bg-rose-100{% else %}text-emerald-600 hover:text-emerald-900 hover:bg-emerald-100{% endif %}">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                                <line x1="18" y1="6" x2="6" y2="18"/>
-                                <line x1="6" y1="6" x2="18" y2="18"/>
-                            </svg>
-                        </button>
+    <div id="sidebar-backdrop" class="sidebar-backdrop lg:hidden" hidden></div>
+
+    <aside id="app-sidebar" class="app-sidebar" aria-label="Menu lateral de navegação">
+        <div class="sidebar-header">
+            <a href="{{ url_for('index') }}" class="sidebar-brand group" title="Fluens - Sistema de Avaliação Ambiental">
+                <img src="{{ url_for('static', filename='images/fluens-logo.png', v='1') }}"
+                     alt="Fluens"
+                     class="w-9 h-9 object-contain shrink-0">
+                <div class="sidebar-brand-text min-w-0">
+                    <div class="flex items-center space-x-2">
+                        <span class="font-bold text-sm tracking-tight text-slate-900 group-hover:text-[#0284C7] transition-colors truncate">Fluens</span>
                     </div>
-                {% endfor %}
-            {% endif %}
-        {% endwith %}
+                    <p class="text-[11px] text-slate-500 font-mono leading-none mt-0.5 truncate">Sistema de Avaliação Ambiental</p>
+                </div>
+            </a>
+
+            <button type="button"
+                    id="sidebar-mobile-close"
+                    aria-label="Fechar menu lateral"
+                    class="sidebar-icon-btn lg:hidden shrink-0">
+                <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="18" y1="6" x2="6" y2="18"/>
+                    <line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+            </button>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="Navegação principal">
+            <div class="sidebar-section">
+                <div class="sidebar-section-label">Ingestão de Dados</div>
+                <div class="sidebar-section-items">
+                    <a href="{{ url_for('index') }}"
+                       title="Relatório de Excel"
+                       {% if request.endpoint == 'index' %}aria-current="page"{% endif %}
+                       class="sidebar-nav-item {% if request.endpoint == 'index' %}active{% endif %}">
+                        <svg class="sidebar-nav-icon shrink-0" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                            <polyline points="14 2 14 8 20 8"/>
+                            <line x1="8" y1="13" x2="16" y2="13"/>
+                            <line x1="8" y1="17" x2="16" y2="17"/>
+                            <polyline points="10 9 9 9 8 9"/>
+                        </svg>
+                        <span class="sidebar-nav-label">Relatório de Excel</span>
+                    </a>
+
+                    <a href="{{ url_for('importar_pdf') }}"
+                       title="Leitor de PDF"
+                       {% if request.endpoint == 'importar_pdf' %}aria-current="page"{% endif %}
+                       class="sidebar-nav-item {% if request.endpoint == 'importar_pdf' %}active{% endif %}">
+                        <svg class="sidebar-nav-icon shrink-0" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                            <polyline points="14 2 14 8 20 8"/>
+                            <path d="M9 15h6"/>
+                            <path d="M9 11h6"/>
+                        </svg>
+                        <span class="sidebar-nav-label">Leitor de PDF</span>
+                    </a>
+                </div>
+            </div>
+
+            <div class="sidebar-section">
+                <div class="sidebar-section-label">Análise Ambiental</div>
+                <div class="sidebar-section-items">
+                    <a href="{{ url_for('dashboard') }}"
+                       title="Dashboard Ambiental"
+                       {% if request.endpoint == 'dashboard' %}aria-current="page"{% endif %}
+                       class="sidebar-nav-item {% if request.endpoint == 'dashboard' %}active{% endif %}">
+                        <svg class="sidebar-nav-icon shrink-0" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M3 3v18h18"/>
+                            <path d="M18 17V9"/>
+                            <path d="M13 17V5"/>
+                            <path d="M8 17v-3"/>
+                        </svg>
+                        <span class="sidebar-nav-label">Dashboard Ambiental</span>
+                    </a>
+
+                    <a href="{{ url_for('tendencias.tendencias') }}"
+                       title="Tendências"
+                       {% if request.endpoint == 'tendencias.tendencias' %}aria-current="page"{% endif %}
+                       class="sidebar-nav-item {% if request.endpoint == 'tendencias.tendencias' %}active{% endif %}">
+                        <svg class="sidebar-nav-icon shrink-0" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/>
+                            <polyline points="16 7 22 7 22 13"/>
+                        </svg>
+                        <span class="sidebar-nav-label">Tendências</span>
+                    </a>
+
+                    <a href="{{ url_for('ia.assistente_ia') }}"
+                       title="Assistente IA"
+                       {% if request.endpoint == 'ia.assistente_ia' %}aria-current="page"{% endif %}
+                       class="sidebar-nav-item {% if request.endpoint == 'ia.assistente_ia' %}active{% endif %}">
+                        <svg class="sidebar-nav-icon shrink-0" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M12 3l1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3z"/>
+                        </svg>
+                        <span class="sidebar-nav-label">Assistente IA</span>
+                    </a>
+                </div>
+            </div>
+        </nav>
+
+        <div class="sidebar-footer hidden lg:block">
+            <button type="button"
+                    id="sidebar-collapse-btn"
+                    title="Recolher menu lateral"
+                    aria-label="Recolher menu lateral"
+                    aria-expanded="true"
+                    class="sidebar-collapse-btn hidden lg:flex">
+                <svg class="sidebar-collapse-icon shrink-0" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="18" height="18" x="3" y="3" rx="2"/>
+                    <path d="M9 3v18"/>
+                    <path d="m16 15-3-3 3-3"/>
+                </svg>
+                <span class="sidebar-nav-label">Recolher menu</span>
+            </button>
+        </div>
+    </aside>
+
+    <div class="app-main-wrapper flex flex-col min-h-screen min-w-0">
+        <div id="flash-container" class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 w-full">
+            {% with messages = get_flashed_messages(with_categories=true) %}
+                {% if messages %}
+                    {% for category, message in messages %}
+                        <div data-flash-alert class="mb-4 p-3.5 rounded-lg border text-xs font-medium flex items-center justify-between gap-3 transition-all duration-200 {% if category == 'error' %}bg-rose-50 border-rose-200 text-rose-800{% else %}bg-emerald-50 border-emerald-200 text-emerald-800{% endif %}" role="alert">
+                            <div class="flex items-center space-x-2">
+                                <span class="font-bold">{% if category == 'error' %}[ERRO]{% else %}[SUCESSO]{% endif %}</span>
+                                <span>{{ message }}</span>
+                            </div>
+                            <button type="button"
+                                    data-flash-dismiss
+                                    aria-label="Fechar alerta"
+                                    title="Fechar"
+                                    class="p-1 rounded transition-colors shrink-0 {% if category == 'error' %}text-rose-500 hover:text-rose-800 hover:bg-rose-100{% else %}text-emerald-600 hover:text-emerald-900 hover:bg-emerald-100{% endif %}">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                    <line x1="18" y1="6" x2="6" y2="18"/>
+                                    <line x1="6" y1="6" x2="18" y2="18"/>
+                                </svg>
+                            </button>
+                        </div>
+                    {% endfor %}
+                {% endif %}
+            {% endwith %}
+        </div>
+
+        <main class="flex-grow max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6 w-full">
+            {% block content %}{% endblock %}
+        </main>
+
+        <footer class="border-t border-slate-200 bg-white/70 backdrop-blur-xs mt-auto py-5 text-xs text-slate-500">
+            <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex justify-center items-center text-center">
+                <div class="text-[11px] font-mono text-slate-400">
+                    Corpo Receptor: Rio Piracicaba • Parâmetros CONAMA e Decreto SP 8.468
+                </div>
+            </div>
+        </footer>
     </div>
 
-    <main class="flex-grow max-w-6xl mx-auto px-4 sm:px-6 py-6 w-full">
-        {% block content %}{% endblock %}
-    </main>
-
-    <footer class="border-t border-slate-200 bg-white/70 backdrop-blur-xs mt-auto py-5 text-xs text-slate-500">
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 flex justify-center items-center text-center">
-            <div class="text-[11px] font-mono text-slate-400">
-                Corpo Receptor: Rio Piracicaba • Parâmetros CONAMA e Decreto SP 8.468
-            </div>
-        </div>
-    </footer>
-
     <div id="page-loader" class="page-loader-overlay" role="status" aria-label="Carregando" aria-live="polite" aria-busy="false" hidden>
-        <span class="evonik-spinner" aria-hidden="true"></span>
+        <span class="fluens-spinner" aria-hidden="true"></span>
     </div>
 
     <script src="{{ url_for('static', filename='js/loader-init.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/app.js', v='7') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js', v='8') }}"></script>
 </body>
 </html>

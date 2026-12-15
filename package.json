@@ -1,8 +1,8 @@
 {
-  "name": "hackaton-automacao-evonik",
+  "name": "fluens",
   "version": "1.0.0",
   "private": true,
-  "description": "Build do Tailwind CSS via CLI para o Sistema de Avaliação Ambiental - ETE Evonik",
+  "description": "Build do Tailwind CSS via CLI para o Fluens - Sistema de Avaliação Ambiental",
   "scripts": {
     "css:build": "tailwindcss -i ./app/static/css/input.css -o ./app/static/css/tailwind.css --minify",
     "css:watch": "tailwindcss -i ./app/static/css/input.css -o ./app/static/css/tailwind.css --watch"

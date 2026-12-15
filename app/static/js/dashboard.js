@@ -74,7 +74,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <strong class="text-slate-900">${escaparHtml(a.parametro)}</strong>
                             <span class="font-mono text-[11px] text-rose-700">(${escaparHtml(a.norma_violada)})</span>
                         </div>
-                        <a href="${link}" class="text-[11px] font-mono text-[#971E84] hover:underline shrink-0">Abrir Parecer</a>
+                        <a href="${link}" class="text-[11px] font-mono text-[#0284C7] hover:underline shrink-0">Abrir Parecer</a>
                     </div>
                     <p class="mt-1 text-[11px] font-mono text-slate-700 leading-relaxed">${escaparHtml(a.alerta)}</p>
                 </div>`;
@@ -100,7 +100,7 @@ document.addEventListener('DOMContentLoaded', () => {
                             <strong class="text-slate-900">${escaparHtml(r.parametro)}</strong>
                             <span class="stamp-badge ${isImpacto ? 'stamp-violacao' : 'stamp-atencao'}">${escaparHtml(r.status_rio)}</span>
                         </div>
-                        <a href="${link}" class="text-[11px] font-mono text-[#971E84] hover:underline shrink-0">Abrir Parecer</a>
+                        <a href="${link}" class="text-[11px] font-mono text-[#0284C7] hover:underline shrink-0">Abrir Parecer</a>
                     </div>
                     <p class="mt-1 text-[11px] font-mono text-slate-700 leading-relaxed">${escaparHtml(r.alerta_impacto)}</p>
                 </div>`;
@@ -181,8 +181,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     {
                         label: 'DBO5,20 (%)',
                         data: g.eficiencia_temporal.series['DBO5,20'],
-                        borderColor: '#971E84',
-                        backgroundColor: 'rgba(151, 30, 132, 0.12)',
+                        borderColor: '#0284C7',
+                        backgroundColor: 'rgba(2, 132, 199, 0.12)',
                         borderWidth: 2.5,
                         tension: 0.25,
                         fill: true,
@@ -191,8 +191,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     {
                         label: 'DQO (%)',
                         data: g.eficiencia_temporal.series['DQO'],
-                        borderColor: '#0ea5e9',
-                        backgroundColor: 'rgba(14, 165, 233, 0.08)',
+                        borderColor: '#475569',
+                        backgroundColor: 'rgba(71, 85, 105, 0.08)',
                         borderWidth: 2,
                         tension: 0.25,
                         pointRadius: 3
@@ -272,7 +272,7 @@ document.addEventListener('DOMContentLoaded', () => {
                         {
                             label: 'Jusante (P4)',
                             data: rio.jusante_p4,
-                            backgroundColor: rio.status.map(st => st === 'Alerta de Impacto' ? '#b91c1c' : (st === 'Atenção' ? '#b45309' : '#971E84')),
+                            backgroundColor: rio.status.map(st => st === 'Alerta de Impacto' ? '#b91c1c' : (st === 'Atenção' ? '#b45309' : '#0284C7')),
                             borderRadius: 4
                         }
                     ]
@@ -339,8 +339,8 @@ document.addEventListener('DOMContentLoaded', () => {
             {
                 label: `Tratado P2 (${ep.unidade})`,
                 data: ep.valores_p2,
-                borderColor: '#971E84',
-                backgroundColor: 'rgba(151, 30, 132, 0.12)',
+                borderColor: '#0284C7',
+                backgroundColor: 'rgba(2, 132, 199, 0.12)',
                 borderWidth: 2.5,
                 tension: 0.25,
                 fill: true,

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Assistente IA Ambiental - ETE Evonik{% endblock %}
+{% block title %}Assistente IA Ambiental - Fluens{% endblock %}
 
 {% block content %}
 <div id="ia-app"
@@ -12,7 +12,7 @@
 
     <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
         <div class="max-w-2xl">
-            <div class="inline-flex items-center space-x-2 text-xs font-mono text-[#971E84] mb-2 font-semibold">
+            <div class="inline-flex items-center space-x-2 text-xs font-mono text-[#0284C7] mb-2 font-semibold">
                 <span>INTELIGÊNCIA ARTIFICIAL</span>
                 <span class="text-slate-300">/</span>
                 <span class="text-slate-500 font-normal">CONSULTOR AMBIENTAL ETE</span>
@@ -89,9 +89,9 @@
             </div>
         </div>
 
-        <div id="ia-diagnostico-box" class="hidden p-5 border-t border-slate-100 bg-[#fdf5fb]/60 space-y-2">
+        <div id="ia-diagnostico-box" class="hidden p-5 border-t border-slate-100 bg-[#f0f9ff]/60 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2">
-                <span class="text-[11px] font-mono uppercase tracking-wider text-[#971E84] font-bold">
+                <span class="text-[11px] font-mono uppercase tracking-wider text-[#0284C7] font-bold">
                     Diagnóstico Executivo Consolidado (IA)
                 </span>
                 <span id="ia-diagnostico-meta" class="text-[10px] font-mono text-slate-500"></span>
@@ -131,14 +131,14 @@
             <div id="ia-chat-mensagens" class="space-y-3 max-h-[420px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-4">
                 {% if not historico %}
                 <div id="ia-chat-vazio" class="text-center py-8 text-xs text-slate-500 space-y-1">
-                    <p class="font-semibold text-slate-700">Pronto para analisar os dados da ETE Evonik</p>
+                    <p class="font-semibold text-slate-700">Pronto para analisar os dados ambientais no Fluens</p>
                     <p>Escolha uma sugestão rápida acima ou digite sua pergunta abaixo.</p>
                 </div>
                 {% else %}
                 {% for msg in historico %}
                     {% if msg.role == 'user' %}
                     <div class="flex justify-end">
-                        <div class="max-w-[85%] rounded-xl bg-[#971E84] text-white px-4 py-2.5 text-xs sm:text-sm leading-relaxed shadow-xs">
+                        <div class="max-w-[85%] rounded-xl bg-[#0284C7] text-white px-4 py-2.5 text-xs sm:text-sm leading-relaxed shadow-xs">
                             <div class="whitespace-pre-line">{{ msg.content }}</div>
                             <div class="text-[10px] opacity-80 font-mono mt-1 text-right">{{ msg.horario }}</div>
                         </div>
@@ -146,7 +146,7 @@
                     {% else %}
                     <div class="flex justify-start">
                         <div class="max-w-[90%] rounded-xl bg-white border border-slate-200 text-slate-800 px-4 py-3 text-xs sm:text-sm leading-relaxed shadow-xs">
-                            <div class="text-[10px] font-mono text-[#971E84] font-semibold mb-1">
+                            <div class="text-[10px] font-mono text-[#0284C7] font-semibold mb-1">
                                 Assistente IA{% if msg.modelo %} ({{ msg.modelo }}){% endif %}
                             </div>
                             <div class="whitespace-pre-line">{{ msg.content }}</div>
@@ -184,5 +184,5 @@
 
 </div>
 
-<script src="{{ url_for('static', filename='js/assistente_ia.js', v='2') }}"></script>
+<script src="{{ url_for('static', filename='js/assistente_ia.js', v='3') }}"></script>
 {% endblock %}

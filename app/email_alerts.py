@@ -130,10 +130,10 @@ def carregar_configuracao_email() -> dict:
         os.environ.get('ALERTA_EMAIL_REMETENTE')
         or os.environ.get('SMTP_FROM')
         or smtp_user
-        or 'alertas-ete@evonik.local'
+        or 'alertas@fluens.local'
     ).strip()
     remetente_nome = _limpar_cabecalho(
-        os.environ.get('ALERTA_EMAIL_NOME_REMETENTE') or 'Monitoramento ETE Evonik',
+        os.environ.get('ALERTA_EMAIL_NOME_REMETENTE') or 'Fluens - Monitoramento Ambiental',
         max_len=120,
     )
     destinatarios_padrao_raw = (os.environ.get('ALERTA_EMAIL_DESTINATARIOS') or '').strip()
@@ -258,32 +258,32 @@ def montar_resumo_alerta_contexto(contexto: dict, anexar_pdf: bool = True) -> di
 
     if total_p2 > 0 and total_rio_critico > 0:
         assunto = (
-            f"[ALERTA CRÍTICO - ETE Evonik] {total_p2} não conformidade(s) em P2 e "
+            f"[ALERTA CRÍTICO - Fluens] {total_p2} não conformidade(s) em P2 e "
             f"{total_rio_critico} alerta(s) no Rio - {campanha_mes} ({codigo_laudo})"
         )
     elif total_p2 > 0:
         assunto = (
-            f"[ALERTA CRÍTICO - ETE Evonik] {total_p2} não conformidade(s) em P2 - "
+            f"[ALERTA CRÍTICO - Fluens] {total_p2} não conformidade(s) em P2 - "
             f"{campanha_mes} ({codigo_laudo})"
         )
     elif total_rio_critico > 0:
         assunto = (
-            f"[ALERTA CRÍTICO - ETE Evonik] {total_rio_critico} impacto(s) no Rio Piracicaba - "
+            f"[ALERTA CRÍTICO - Fluens] {total_rio_critico} impacto(s) no Rio Piracicaba - "
             f"{campanha_mes} ({codigo_laudo})"
         )
     elif total_eficiencia_critica > 0:
         assunto = (
-            f"[ALERTA CRÍTICO - ETE Evonik] Eficiência da ETE abaixo da meta - "
+            f"[ALERTA CRÍTICO - Fluens] Eficiência da ETE abaixo da meta - "
             f"{campanha_mes} ({codigo_laudo})"
         )
     elif total_rio_atencao > 0:
         assunto = (
-            f"[ATENÇÃO AMBIENTAL - ETE Evonik] {total_rio_atencao} aviso(s) no Rio Piracicaba - "
+            f"[ATENÇÃO AMBIENTAL - Fluens] {total_rio_atencao} aviso(s) no Rio Piracicaba - "
             f"{campanha_mes} ({codigo_laudo})"
         )
     else:
         assunto = (
-            f"[RESUMO AMBIENTAL - ETE Evonik] Laudo sem violações - "
+            f"[RESUMO AMBIENTAL - Fluens] Laudo sem violações - "
             f"{campanha_mes} ({codigo_laudo})"
         )
 
@@ -314,9 +314,8 @@ def montar_resumo_alerta_contexto(contexto: dict, anexar_pdf: bool = True) -> di
 
 
 def _montar_texto_plano(resumo: dict) -> str:
-    """Gera a versão em texto puro do e-mail de alerta como fallback para qualquer cliente."""
     linhas = [
-        f"SISTEMA DE AVALIAÇÃO AMBIENTAL - ETE EVONIK ({resumo['severidade']})",
+        f"FLUENS - SISTEMA DE AVALIAÇÃO AMBIENTAL ({resumo['severidade']})",
         "=" * 64,
         f"Laudo: {resumo['codigo_laudo']}",
         f"Campanha: {resumo['campanha_mes']} | Coleta: {resumo['data_coleta_str']}",
@@ -371,19 +370,17 @@ def _montar_texto_plano(resumo: dict) -> str:
 
     if resumo['anexar_pdf']:
         linhas.append("O Laudo Técnico oficial em PDF segue anexado a este e-mail.")
-    linhas.append(f"Emitido em {resumo['data_emissao']} pelo Sistema de Avaliação Ambiental - ETE Evonik.")
+    linhas.append(f"Emitido em {resumo['data_emissao']} pelo Fluens - Sistema de Avaliação Ambiental.")
     return "\n".join(linhas)
 
 
 def renderizar_email_alerta(resumo: dict) -> tuple[str, str]:
-    """Renderiza o corpo HTML (via template Jinja2 com autoescape) e a versão em texto puro."""
     html = render_template('email_alerta.html', resumo=resumo)
     texto = _montar_texto_plano(resumo)
     return html, texto
 
 
 def _nome_arquivo_pdf_seguro(laudo) -> str:
-    """Gera o nome padronizado e seguro do PDF anexado ao alerta."""
     data_str = (
         laudo.data_coleta.strftime('%Y%m%d')
         if hasattr(laudo.data_coleta, 'strftime')
@@ -474,7 +471,7 @@ def _enviar_via_resend(
         headers={
             'Authorization': f"Bearer {cfg['resend_api_key']}",
             'Content-Type': 'application/json',
-            'User-Agent': 'Evonik-ETE-Alertas/1.0',
+            'User-Agent': 'Fluens-Alertas/1.0',
         },
         method='POST',
     )
@@ -524,7 +521,7 @@ def _enviar_via_brevo(
             'api-key': cfg['brevo_api_key'],
             'Content-Type': 'application/json',
             'Accept': 'application/json',
-            'User-Agent': 'Evonik-ETE-Alertas/1.0',
+            'User-Agent': 'Fluens-Alertas/1.0',
         },
         method='POST',
     )

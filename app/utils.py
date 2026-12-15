@@ -14,14 +14,12 @@ _MAX_SESSOES_PADRAO = 100
 
 
 def obter_logger(logger_padrao: logging.Logger) -> logging.Logger:
-    """Retorna o logger do Flask quando há contexto ativo ou o logger do módulo."""
     if has_app_context():
         return current_app.logger
     return logger_padrao
 
 
 def ler_bool_env(nome: str, padrao: bool = False) -> bool:
-    """Interpreta uma variável de ambiente booleana de forma tolerante."""
     bruto = os.environ.get(nome)
     if bruto is None:
         return padrao
@@ -29,7 +27,6 @@ def ler_bool_env(nome: str, padrao: bool = False) -> bool:
 
 
 def ler_int_env(nome: str, padrao: int, minimo: int = 1, maximo: int = 65535) -> int:
-    """Interpreta uma variável de ambiente inteira restringindo o valor à faixa informada."""
     bruto = os.environ.get(nome)
     if not bruto:
         return padrao
@@ -41,20 +38,18 @@ def ler_int_env(nome: str, padrao: int, minimo: int = 1, maximo: int = 65535) ->
 
 
 def ler_campo(item, nome: str, padrao=None):
-    """Lê um campo de forma uniforme tanto de dicionários quanto de objetos ou dataclasses."""
     if isinstance(item, dict):
         return item.get(nome, padrao)
     return getattr(item, nome, padrao)
 
 
 def sanitizar_slug_arquivo(texto: str, fallback: str = 'laudo') -> str:
-    """Remove caracteres inseguros para compor nomes de arquivos em downloads e anexos."""
     limpo = re.sub(r'[^A-Za-z0-9._-]', '_', str(texto or '')).strip('._')
     return limpo or fallback
 
 
 def formatar_variacao_numerica(valor) -> str:
-    """Formata variações numéricas com sinal preservando precisão para metais-traço (ex.: Hg 0,0002)."""
+    """Formata variações com sinal preservando casas extras para metais-traço (ex.: Hg 0,0002)."""
     if valor is None or isinstance(valor, bool):
         return '--'
     try:
@@ -74,7 +69,6 @@ def formatar_variacao_numerica(valor) -> str:
 
 
 def gerar_rotulos_campanhas(laudos: list) -> list[str]:
-    """Gera rótulos de campanha desambiguando meses repetidos com o código do laudo."""
     contagem_meses = {}
     for laudo in laudos:
         contagem_meses[laudo.campanha_mes] = contagem_meses.get(laudo.campanha_mes, 0) + 1
@@ -122,7 +116,6 @@ class SessaoStoreLRU:
         self._ultimo_acesso: dict[str, float] = {}
 
     def expurgar_expiradas(self, agora: float | None = None) -> None:
-        """Remove sessões cujo tempo de inatividade ultrapassou o TTL configurado."""
         instante = time.monotonic() if agora is None else agora
         with self.lock:
             expiradas = [
@@ -134,7 +127,6 @@ class SessaoStoreLRU:
                 self._ultimo_acesso.pop(sid, None)
 
     def obter(self, criar: bool = False):
-        """Recupera o estado da sessão atual, criando um novo bucket apenas quando criar=True."""
         with self.lock:
             agora = time.monotonic()
             self.expurgar_expiradas(agora)
@@ -157,7 +149,6 @@ class SessaoStoreLRU:
             return estado
 
     def remover_sessao(self) -> None:
-        """Remove todo o estado armazenado para a sessão atual."""
         with self.lock:
             sid = obter_id_sessao(criar=False)
             if not sid:
@@ -166,7 +157,6 @@ class SessaoStoreLRU:
             self._ultimo_acesso.pop(sid, None)
 
     def limpar_tudo(self) -> None:
-        """Remove o estado de todas as sessões em memória (uso em testes automatizados)."""
         with self.lock:
             self._dados.clear()
             self._ultimo_acesso.clear()
@@ -186,7 +176,6 @@ class RateLimiterSessao:
         self._historico: OrderedDict[str, deque] = OrderedDict()
 
     def permitir(self, escopo: str = 'geral') -> bool:
-        """Registra a tentativa atual e retorna False caso o limite da janela tenha sido excedido."""
         if has_app_context() and not current_app.config.get('RATELIMIT_ENABLED', True):
             return True
 
@@ -215,6 +204,5 @@ class RateLimiterSessao:
             return True
 
     def limpar(self) -> None:
-        """Limpa todo o histórico de contagens em memória (uso em testes automatizados)."""
         with self._lock:
             self._historico.clear()

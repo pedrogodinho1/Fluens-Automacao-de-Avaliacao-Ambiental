@@ -25,7 +25,6 @@ def _obter_parecer_para_template(
     data_emissao=None,
     resultado=None,
 ) -> dict | None:
-    """Constrói o parecer técnico preliminar para exibição no partial _parecer_preliminar.html."""
     try:
         if laudo is not None:
             return gerar_parecer_preliminar_contexto({
@@ -45,7 +44,6 @@ def _obter_parecer_para_template(
 
 @parecer_bp.app_context_processor
 def injetar_helpers_parecer():
-    """Disponibiliza geração do parecer preliminar e metadados seguros de IA aos templates."""
     return {
         'obter_parecer_preliminar': _obter_parecer_para_template,
         'parecer_ia_config': obter_status_configuracao_ia(),
@@ -54,7 +52,6 @@ def injetar_helpers_parecer():
 
 @parecer_bp.route('/relatorio/<path:codigo_laudo>/parecer-txt')
 def baixar_parecer_txt(codigo_laudo):
-    """Exporta o parecer técnico preliminar em formato .txt diretamente da memória."""
     parecer = gerar_parecer_preliminar_por_codigo(codigo_laudo)
     codigo_seguro = sanitizar_slug_arquivo(parecer['codigo_laudo'], fallback='laudo')
     data_limpa = re.sub(r'[^0-9]', '', str(parecer['data_coleta_str'])) or 'data'
@@ -72,7 +69,7 @@ def baixar_parecer_txt(codigo_laudo):
 
 @parecer_bp.route('/relatorio/<path:codigo_laudo>/parecer-ia', methods=['POST'])
 def gerar_parecer_ia_rota(codigo_laudo):
-    """Aprimora o parecer preliminar de um laudo via provedor de IA configurado no .env."""
+    """Gera a narrativa complementar do parecer usando o provedor de IA configurado no .env."""
     if not ia_rate_limiter.permitir('ia'):
         flash("Muitas solicitações de IA em sequência. Aguarde alguns instantes e tente novamente.", "error")
         return redirect(url_for('ver_relatorio', codigo_laudo=codigo_laudo))
@@ -101,6 +98,5 @@ def gerar_parecer_ia_rota(codigo_laudo):
 
 @parecer_bp.route('/api/relatorio/<path:codigo_laudo>/parecer')
 def api_obter_parecer(codigo_laudo):
-    """Retorna o parecer técnico preliminar estruturado em JSON para o laudo informado."""
     parecer = gerar_parecer_preliminar_por_codigo(codigo_laudo)
     return jsonify(parecer), 200

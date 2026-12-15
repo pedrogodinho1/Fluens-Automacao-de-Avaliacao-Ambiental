@@ -41,13 +41,11 @@ def sanitizar_float(valor) -> float | None:
 
 
 def _numero_valido(valor) -> bool:
-    """Retorna True apenas quando o valor é numérico finito."""
     return sanitizar_float(valor) is not None
 
 
 @lru_cache(maxsize=4096)
 def _normalizar_texto_str(texto_str: str) -> str:
-    """Núcleo em cache LRU para normalização Unicode, subscritos/sobrescritos e espaços."""
     t = texto_str.translate(_MAPA_CHARS_NORM).strip().lower()
     if not t:
         return ""
@@ -73,7 +71,6 @@ def normalizar_texto(texto: str) -> str:
 
 
 def invalidar_cache_referencia() -> None:
-    """Invalida os caches em memória das tabelas estáticas de referência (chamado no seed/init_db)."""
     global _CACHE_MAPA_PONTOS, _CACHE_REGEX_PONTOS
     global _CACHE_TODOS_LIMITES, _CACHE_MAPA_LIMITES, _CACHE_PARAMS_EFICIENCIA
     with _CACHE_REF_LOCK:
@@ -533,19 +530,16 @@ class LimiteLegal(db.Model):
 
     @classmethod
     def listar_todos_cache(cls) -> tuple[LimiteLegalRef, ...]:
-        """Retorna todos os limites legais em cache imutável sem consultar o SQLite novamente."""
         todos, _, _ = cls._garantir_cache_limites()
         return todos
 
     @classmethod
     def listar_parametros_eficiencia(cls) -> tuple[str, ...]:
-        """Retorna a lista ordenada em cache dos parâmetros que calculam eficiência da ETE."""
         _, _, params_ef = cls._garantir_cache_limites()
         return params_ef
 
     @classmethod
     def montar_mapa_busca(cls) -> dict[str, LimiteLegalRef]:
-        """Constrói (com cache em memória) dicionário normalizado (nome, símbolo e sinônimos -> LimiteLegalRef)."""
         _, mapa, _ = cls._garantir_cache_limites()
         return mapa
 

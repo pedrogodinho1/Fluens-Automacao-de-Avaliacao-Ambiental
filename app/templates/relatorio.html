@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% from "_relatorio_macros.html" import tabela_eficiencias, tabela_impactos_rio, tabela_medicoes_p2 %}
 
-{% block title %}Parecer Técnico de Efluentes - ETE Evonik{% endblock %}
+{% block title %}Parecer Técnico de Efluentes - Fluens{% endblock %}
 
 {% block content %}
 <div class="space-y-8 max-w-5xl mx-auto py-2">
@@ -104,7 +104,7 @@
 
         <div class="telemetry-card">
             <span class="telemetry-label">Eficiências ETE</span>
-            <div class="telemetry-value text-[#971E84]">{{ resultado.eficiencias|length }}</div>
+            <div class="telemetry-value text-[#0284C7]">{{ resultado.eficiencias|length }}</div>
             <div class="telemetry-subtext">cálculos DBO, DQO, SST</div>
         </div>
     </div>
@@ -162,7 +162,7 @@
 
         <div class="telemetry-card">
             <span class="telemetry-label">Eficiências ETE</span>
-            <div class="telemetry-value text-[#971E84]">{{ eficiencias|length }}</div>
+            <div class="telemetry-value text-[#0284C7]">{{ eficiencias|length }}</div>
             <div class="telemetry-subtext">cálculos DBO, DQO, SST</div>
         </div>
 

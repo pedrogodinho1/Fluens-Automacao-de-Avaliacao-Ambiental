@@ -12,12 +12,12 @@
                 <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width: 680px; background-color: #ffffff; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden;">
 
                     <tr>
-                        <td style="background-color: #971E84; padding: 20px 24px; color: #ffffff;">
+                        <td style="background-color: #0284C7; padding: 20px 24px; color: #ffffff;">
                             <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
                                 <tr>
                                     <td style="vertical-align: middle;">
                                         <div style="font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.9; font-weight: 600;">
-                                            Evonik ETE - Sistema de Avaliação Ambiental
+                                            Fluens - Sistema de Avaliação Ambiental
                                         </div>
                                         <div style="font-size: 20px; font-weight: 700; margin-top: 4px; line-height: 1.25;">
                                             Notificação de Monitoramento de Efluentes
@@ -203,25 +203,25 @@
                     {% if resumo.eficiencias_abaixo_meta %}
                     <tr>
                         <td style="padding: 16px 24px 8px 24px;">
-                            <div style="font-size: 13px; font-weight: 700; color: #7e186e; margin-bottom: 10px; border-left: 3px solid #971E84; padding-left: 8px;">
+                            <div style="font-size: 13px; font-weight: 700; color: #0369A1; margin-bottom: 10px; border-left: 3px solid #0284C7; padding-left: 8px;">
                                 Eficiência Operacional da ETE Abaixo da Meta Legal
                             </div>
-                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse: collapse; font-size: 12px; border: 1px solid #f2cbe9;">
+                            <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="border-collapse: collapse; font-size: 12px; border: 1px solid #bae6fd;">
                                 <thead>
-                                    <tr style="background-color: #fdf5fb; color: #601053; text-align: left;">
-                                        <th style="padding: 8px 10px; border-bottom: 1px solid #f2cbe9;">Parâmetro</th>
-                                        <th style="padding: 8px 10px; border-bottom: 1px solid #f2cbe9;">P1 -&gt; P2</th>
-                                        <th style="padding: 8px 10px; border-bottom: 1px solid #f2cbe9;">Remoção</th>
-                                        <th style="padding: 8px 10px; border-bottom: 1px solid #f2cbe9;">Avaliação</th>
+                                    <tr style="background-color: #f0f9ff; color: #075985; text-align: left;">
+                                        <th style="padding: 8px 10px; border-bottom: 1px solid #bae6fd;">Parâmetro</th>
+                                        <th style="padding: 8px 10px; border-bottom: 1px solid #bae6fd;">P1 -&gt; P2</th>
+                                        <th style="padding: 8px 10px; border-bottom: 1px solid #bae6fd;">Remoção</th>
+                                        <th style="padding: 8px 10px; border-bottom: 1px solid #bae6fd;">Avaliação</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     {% for ef in resumo.eficiencias_abaixo_meta %}
                                     <tr>
-                                        <td style="padding: 8px 10px; border-bottom: 1px solid #f2cbe9; font-weight: 600;">{{ ef.parametro }}</td>
-                                        <td style="padding: 8px 10px; border-bottom: 1px solid #f2cbe9; font-family: monospace;">{{ ef.entrada_p1 }} -&gt; {{ ef.saida_p2 }} {{ ef.unidade }}</td>
-                                        <td style="padding: 8px 10px; border-bottom: 1px solid #f2cbe9; font-family: monospace; font-weight: 700; color: #b91c1c;">{{ ef.eficiencia_percentual }}%</td>
-                                        <td style="padding: 8px 10px; border-bottom: 1px solid #f2cbe9; color: #b91c1c;">{{ ef.avaliacao }}</td>
+                                        <td style="padding: 8px 10px; border-bottom: 1px solid #bae6fd; font-weight: 600;">{{ ef.parametro }}</td>
+                                        <td style="padding: 8px 10px; border-bottom: 1px solid #bae6fd; font-family: monospace;">{{ ef.entrada_p1 }} -&gt; {{ ef.saida_p2 }} {{ ef.unidade }}</td>
+                                        <td style="padding: 8px 10px; border-bottom: 1px solid #bae6fd; font-family: monospace; font-weight: 700; color: #b91c1c;">{{ ef.eficiencia_percentual }}%</td>
+                                        <td style="padding: 8px 10px; border-bottom: 1px solid #bae6fd; color: #b91c1c;">{{ ef.avaliacao }}</td>
                                     </tr>
                                     {% endfor %}
                                 </tbody>

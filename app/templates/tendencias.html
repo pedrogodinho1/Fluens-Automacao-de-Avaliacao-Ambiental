@@ -1,13 +1,13 @@
 {% extends "base.html" %}
 
-{% block title %}Tendências Históricas e Previsões - ETE Evonik{% endblock %}
+{% block title %}Tendências Históricas e Previsões - Fluens{% endblock %}
 
 {% block content %}
 <div class="space-y-8 py-2">
 
     <div class="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-4">
         <div class="max-w-2xl">
-            <div class="inline-flex items-center space-x-2 text-xs font-mono text-[#971E84] mb-2 font-semibold">
+            <div class="inline-flex items-center space-x-2 text-xs font-mono text-[#0284C7] mb-2 font-semibold">
                 <span>MODELAGEM PREDITIVA</span>
                 <span class="text-slate-300">/</span>
                 <span class="text-slate-500 font-normal">TENDÊNCIAS E PREVISÕES</span>
@@ -67,7 +67,7 @@
     {% if not dados.possui_dados %}
     <div class="station-card max-w-2xl">
         <div class="station-card-body py-10 text-center">
-            <div class="w-12 h-12 mx-auto rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-[#971E84] mb-3">
+            <div class="w-12 h-12 mx-auto rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-[#0284C7] mb-3">
                 <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/>
                     <polyline points="16 7 22 7 22 13"/>
@@ -126,7 +126,7 @@
 
         <div class="telemetry-card">
             <span class="telemetry-label">Eficiência DBO Prevista</span>
-            <div id="kpi-tend-dbo" class="telemetry-value {% if dados.kpis.eficiencia_dbo_prevista is not none and dados.kpis.eficiencia_dbo_prevista < 60 %}text-rose-600{% else %}text-[#971E84]{% endif %}">
+            <div id="kpi-tend-dbo" class="telemetry-value {% if dados.kpis.eficiencia_dbo_prevista is not none and dados.kpis.eficiencia_dbo_prevista < 60 %}text-rose-600{% else %}text-[#0284C7]{% endif %}">
                 {% if dados.kpis.eficiencia_dbo_prevista is not none %}{{ "%.1f"|format(dados.kpis.eficiencia_dbo_prevista) }}%{% else %}--{% endif %}
             </div>
             <div id="kpi-tend-dbo-sub" class="telemetry-subtext">
@@ -190,7 +190,7 @@
                             {% for row in dados.serie_p2.tabela_previsao %}
                             <tr>
                                 <td class="font-mono font-semibold text-slate-800">{{ row.mes }}</td>
-                                <td class="font-mono font-bold text-[#971E84]">
+                                <td class="font-mono font-bold text-[#0284C7]">
                                     {% if row.previsto is not none %}{{ row.previsto }} {{ dados.serie_p2.unidade }}{% else %}--{% endif %}
                                 </td>
                                 <td class="font-mono text-[11px] text-slate-500">
@@ -305,7 +305,7 @@
                         <td class="text-slate-500 font-mono text-[11px]">{{ r.escopo }}</td>
                         <td class="font-semibold text-slate-900">{{ r.parametro }}</td>
                         <td class="font-mono text-slate-700">{{ r.ultimo_valor }} {{ r.unidade }}</td>
-                        <td class="font-mono font-bold text-[#971E84]">{{ r.proximo_previsto }} {{ r.unidade }}</td>
+                        <td class="font-mono font-bold text-[#0284C7]">{{ r.proximo_previsto }} {{ r.unidade }}</td>
                         <td class="font-mono text-slate-700">{{ r.direcao }} ({{ r.slope|formatar_delta }})</td>
                         <td class="font-mono text-slate-500">{{ "%.2f"|format(r.r2) }}</td>
                         <td class="font-mono text-slate-600">{{ r.limite_texto }}</td>
@@ -329,7 +329,7 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <script src="{{ url_for('static', filename='js/tendencias.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/tendencias.js', v='3') }}"></script>
     {% endif %}
 
 </div>

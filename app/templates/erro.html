@@ -3,16 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Erro {{ codigo }} - ETE Evonik</title>
+    <title>Erro {{ codigo }} - Fluens</title>
 {% include '_head_assets.html' %}
 </head>
-<body data-clear-loader="true" class="min-h-full bg-[#1a1a1a] text-white font-sans antialiased selection:bg-[#971E84] selection:text-white flex flex-col">
+<body data-clear-loader="true" class="min-h-full bg-[#1a1a1a] text-white font-sans antialiased selection:bg-[#0284C7] selection:text-white flex flex-col">
 
     <main class="flex-grow flex items-center justify-center px-6 py-12">
         <div class="w-full max-w-xl flex flex-col items-center text-center">
 
             <div class="w-64 sm:w-80 select-none">
-                <img src="{{ url_for('static', filename='images/tubo-de-ensaio.png', v='2') }}"
+                <img src="{{ url_for('static', filename='images/tubo-ensaio.png', v='3') }}"
                      alt="Tubo de ensaio derramado"
                      class="w-full h-auto pointer-events-none">
             </div>
@@ -31,7 +31,7 @@
 
             <div class="flex flex-wrap items-center justify-center gap-3 mt-8">
                 <a href="{{ url_for('index') }}"
-                   class="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-[#971E84] hover:bg-[#7e186e] text-white text-sm font-semibold transition-colors shadow-sm">
+                   class="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold transition-colors shadow-sm">
                     Voltar ao Início
                 </a>
                 <a href="{{ url_for('dashboard') }}"
@@ -44,7 +44,7 @@
 
     <footer class="py-5 text-center">
         <span class="text-[11px] font-mono text-neutral-600">
-            Evonik ETE • Sistema de Avaliação Ambiental
+            Fluens • Sistema de Avaliação Ambiental
         </span>
     </footer>
 

@@ -15,12 +15,11 @@ email_rate_limiter = RateLimiterSessao(max_requisicoes=10, janela_segundos=60)
 
 @alertas_bp.app_context_processor
 def injetar_config_alerta_email():
-    """Disponibiliza metadados seguros da configuração de alertas por e-mail nos templates."""
     return {'email_alerta_config': obter_status_configuracao_email()}
 
 
 def _processar_envio_formulario(codigo_laudo: str):
-    """Valida os campos do formulário HTML, aplica rate limit, envia o alerta e redireciona."""
+    """Valida o formulário de alerta, aplica rate limit, dispara o e-mail e redireciona."""
     codigo_limpo = str(codigo_laudo or '').strip()
     if not codigo_limpo:
         flash("Selecione um laudo válido para enviar o alerta por e-mail.", "error")
@@ -57,20 +56,17 @@ def _processar_envio_formulario(codigo_laudo: str):
 
 @alertas_bp.route('/alertas/enviar', methods=['POST'])
 def enviar_alerta_form():
-    """Recebe o envio manual de alerta a partir de formulários com seletor de campanha."""
     codigo_laudo = request.form.get('codigo_laudo', '')
     return _processar_envio_formulario(codigo_laudo)
 
 
 @alertas_bp.route('/relatorio/<path:codigo_laudo>/enviar-alerta', methods=['POST'])
 def enviar_alerta_laudo_rota(codigo_laudo):
-    """Envia por e-mail o alerta ambiental e, opcionalmente, o PDF oficial de um laudo específico."""
     return _processar_envio_formulario(codigo_laudo)
 
 
 @alertas_bp.route('/relatorio/<path:codigo_laudo>/alerta-preview')
 def previsualizar_alerta_email(codigo_laudo):
-    """Exibe no navegador a pré-visualização exata do e-mail de alerta HTML gerado para o laudo."""
     contexto = obter_contexto_relatorio(codigo_laudo)
     resumo = montar_resumo_alerta_contexto(contexto, anexar_pdf=True)
     return render_template('email_alerta.html', resumo=resumo)
@@ -78,7 +74,7 @@ def previsualizar_alerta_email(codigo_laudo):
 
 @alertas_bp.route('/api/alertas/enviar', methods=['POST'])
 def api_enviar_alerta():
-    """Endpoint JSON protegido por CSRF e rate limit para disparo programático de alertas."""
+    """Dispara alertas por JSON com validação CSRF e rate limit por sessão."""
     if not email_rate_limiter.permitir('email'):
         return jsonify({'erro': 'Muitos disparos de e-mail em sequência. Aguarde alguns instantes e tente novamente.'}), 429
 

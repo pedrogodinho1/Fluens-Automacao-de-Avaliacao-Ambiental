@@ -55,11 +55,11 @@ document.addEventListener('DOMContentLoaded', function () {
 
         const card = document.createElement('div');
         if (role === 'user') {
-            card.className = 'max-w-[85%] rounded-xl bg-[#971E84] text-white px-4 py-2.5 text-xs sm:text-sm leading-relaxed shadow-xs';
+            card.className = 'max-w-[85%] rounded-xl bg-[#0284C7] text-white px-4 py-2.5 text-xs sm:text-sm leading-relaxed shadow-xs';
         } else {
             card.className = 'max-w-[90%] rounded-xl bg-white border border-slate-200 text-slate-800 px-4 py-3 text-xs sm:text-sm leading-relaxed shadow-xs';
             const cab = document.createElement('div');
-            cab.className = 'text-[10px] font-mono text-[#971E84] font-semibold mb-1';
+            cab.className = 'text-[10px] font-mono text-[#0284C7] font-semibold mb-1';
             cab.textContent = modelo ? `Assistente IA (${modelo})` : 'Assistente IA';
             card.appendChild(cab);
         }

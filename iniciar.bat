@@ -1,12 +1,12 @@
 @echo off
 chcp 65001 >nul
 setlocal EnableDelayedExpansion
-title Monitoramento de Efluentes - ETE Evonik
+title Fluens - Sistema de Avaliacao Ambiental
 
 cd /d "%~dp0"
 
 echo ============================================================
-echo   Sistema de Avaliacao Ambiental - ETE Evonik
+echo   Fluens - Sistema de Avaliacao Ambiental
 echo ============================================================
 echo.
 

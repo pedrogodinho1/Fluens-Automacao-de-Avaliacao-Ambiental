@@ -7,7 +7,6 @@ tendencias_bp = Blueprint('tendencias', __name__)
 
 @tendencias_bp.route('/tendencias')
 def tendencias():
-    """Exibe a aba de Tendências Históricas e Previsões com gráficos Chart.js e radar de risco."""
     parametro_p2 = request.args.get('parametro', '')
     parametro_rio = request.args.get('parametro_rio', '')
     horizonte = request.args.get('horizonte', 3)
@@ -21,7 +20,6 @@ def tendencias():
 
 @tendencias_bp.route('/api/tendencias')
 def api_tendencias():
-    """Endpoint JSON interativo para atualizar tendências, previsões e gráficos sem recarregar."""
     parametro_p2 = request.args.get('parametro', '')
     parametro_rio = request.args.get('parametro_rio', '')
     horizonte = request.args.get('horizonte', 3)

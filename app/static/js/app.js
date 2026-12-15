@@ -1,4 +1,5 @@
 document.addEventListener('DOMContentLoaded', function () {
+    initSidebar();
     initConfirmForms();
     initPageLoader();
     initFlashAlerts();
@@ -8,8 +9,106 @@ document.addEventListener('DOMContentLoaded', function () {
     initUploadSubmitFeedback();
 
     /**
-     * Exibe diálogo de confirmação de forma segura via atributo data-confirm,
-     * evitando interpolação de dados do servidor em handlers inline (XSS).
+     * Controla o menu lateral: drawer no mobile e recolhimento persistido no desktop.
+     */
+    function initSidebar() {
+        const sidebar = document.getElementById('app-sidebar');
+        if (!sidebar) return;
+
+        const openBtn = document.getElementById('sidebar-mobile-open');
+        const closeBtn = document.getElementById('sidebar-mobile-close');
+        const backdrop = document.getElementById('sidebar-backdrop');
+        const collapseBtn = document.getElementById('sidebar-collapse-btn');
+        const desktopMq = window.matchMedia('(min-width: 1024px)');
+        let backdropTimer = null;
+
+        function safeLocalSet(chave, valor) {
+            try {
+                localStorage.setItem(chave, valor);
+            } catch (_err) {
+                return;
+            }
+        }
+
+        function atualizarBotaoRecolher() {
+            if (!collapseBtn) return;
+            const recolhido = document.documentElement.classList.contains('sidebar-collapsed');
+            const texto = recolhido ? 'Expandir menu lateral' : 'Recolher menu lateral';
+            collapseBtn.setAttribute('aria-expanded', recolhido ? 'false' : 'true');
+            collapseBtn.setAttribute('aria-label', texto);
+            collapseBtn.setAttribute('title', texto);
+        }
+
+        function abrirDrawer() {
+            clearTimeout(backdropTimer);
+            sidebar.classList.add('sidebar-open');
+            if (backdrop) {
+                backdrop.hidden = false;
+                requestAnimationFrame(function () {
+                    backdrop.classList.add('visible');
+                });
+            }
+            if (openBtn) openBtn.setAttribute('aria-expanded', 'true');
+            document.body.style.overflow = 'hidden';
+        }
+
+        function fecharDrawer() {
+            if (!sidebar.classList.contains('sidebar-open')) return;
+            sidebar.classList.remove('sidebar-open');
+            if (backdrop) {
+                backdrop.classList.remove('visible');
+                backdropTimer = setTimeout(function () {
+                    backdrop.hidden = true;
+                }, 200);
+            }
+            if (openBtn) openBtn.setAttribute('aria-expanded', 'false');
+            document.body.style.overflow = '';
+        }
+
+        if (openBtn) {
+            openBtn.addEventListener('click', abrirDrawer);
+        }
+        if (closeBtn) {
+            closeBtn.addEventListener('click', fecharDrawer);
+        }
+        if (backdrop) {
+            backdrop.addEventListener('click', fecharDrawer);
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                fecharDrawer();
+            }
+        });
+
+        function handleViewportChange(e) {
+            if (e.matches) {
+                fecharDrawer();
+            }
+        }
+        if (typeof desktopMq.addEventListener === 'function') {
+            desktopMq.addEventListener('change', handleViewportChange);
+        }
+
+        if (collapseBtn) {
+            atualizarBotaoRecolher();
+            collapseBtn.addEventListener('click', function () {
+                const recolhido = document.documentElement.classList.toggle('sidebar-collapsed');
+                safeLocalSet('ete_sidebar_collapsed', recolhido ? '1' : '0');
+                atualizarBotaoRecolher();
+                setTimeout(function () {
+                    window.dispatchEvent(new Event('resize'));
+                }, 220);
+            });
+        }
+
+        requestAnimationFrame(function () {
+            document.documentElement.classList.add('sidebar-ready');
+        });
+    }
+
+    /**
+     * Exibe confirmação via atributo data-confirm, sem interpolar dados do servidor em handlers inline (XSS).
      */
     function initConfirmForms() {
         document.addEventListener('submit', function (e) {
@@ -124,8 +223,7 @@ document.addEventListener('DOMContentLoaded', function () {
     }
 
     /**
-     * Configura uma área de upload com suporte a drag-and-drop, pré-visualização
-     * de nome e tamanho do arquivo e preservação do arquivo caso o seletor seja cancelado.
+     * Mantém o último arquivo válido selecionado caso o usuário abra o seletor e cancele.
      */
     function initDropzone(inputId, dropzoneId, cardId, nameId, sizeId, clearBtnId) {
         const input = document.getElementById(inputId);
@@ -216,9 +314,6 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    /**
-     * Inicializa busca rápida nas tabelas que possuem o atributo data-table-filter.
-     */
     function initTableFilters() {
         document.querySelectorAll('[data-table-filter]').forEach(function (input) {
             const targetId = input.getAttribute('data-table-filter');
@@ -240,9 +335,6 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
-    /**
-     * Permite fechar alertas flash (com remoção suave) e alertas inline via data-dismiss-target.
-     */
     function initFlashAlerts() {
         document.querySelectorAll('[data-flash-dismiss]').forEach(function (btn) {
             btn.addEventListener('click', function () {

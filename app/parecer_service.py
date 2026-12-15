@@ -21,7 +21,6 @@ _CACHE_PARECER_STORE = SessaoStoreLRU(
 
 
 def obter_parecer_ia_cache(codigo_laudo: str) -> dict | None:
-    """Recupera o parecer narrativo aprimorado por IA salvo na sessão atual, se existir."""
     if not codigo_laudo:
         return None
     with _CACHE_PARECER_STORE.lock:
@@ -32,7 +31,6 @@ def obter_parecer_ia_cache(codigo_laudo: str) -> dict | None:
 
 
 def salvar_parecer_ia_cache(codigo_laudo: str, dados_ia: dict) -> None:
-    """Armazena o parecer aprimorado por IA isolado por sessão em memória."""
     with _CACHE_PARECER_STORE.lock:
         mapa = _CACHE_PARECER_STORE.obter(criar=True)
         mapa[codigo_laudo] = dados_ia
@@ -42,7 +40,6 @@ def salvar_parecer_ia_cache(codigo_laudo: str, dados_ia: dict) -> None:
 
 
 def invalidar_parecer_ia_cache(codigos: list[str] | None = None) -> None:
-    """Invalida o cache de parecer IA da sessão atual para códigos específicos ou para todos os laudos."""
     with _CACHE_PARECER_STORE.lock:
         mapa = _CACHE_PARECER_STORE.obter(criar=False)
         if not mapa:
@@ -55,7 +52,6 @@ def invalidar_parecer_ia_cache(codigos: list[str] | None = None) -> None:
 
 
 def limpar_cache_parecer_ia() -> None:
-    """Limpa todo o cache de pareceres de IA em memória (útil em testes)."""
     _CACHE_PARECER_STORE.limpar_tudo()
 
 
@@ -63,7 +59,6 @@ registrar_hook_alteracao_laudos(invalidar_parecer_ia_cache)
 
 
 def obter_status_configuracao_ia() -> dict:
-    """Retorna metadados seguros (sem expor API keys) sobre o suporte opcional a IA."""
     status = obter_status_ia()
     ia_disponivel = status['ia_disponivel']
     modelo = status['modelo'] or _MODELOS_PADRAO['gemini']
@@ -76,7 +71,6 @@ def obter_status_configuracao_ia() -> dict:
 
 
 def _formatar_num_br(valor, casas: int = 1) -> str:
-    """Formata número float no padrão decimal brasileiro com vírgula."""
     num = sanitizar_float(valor)
     if num is None:
         return '--'
@@ -392,7 +386,7 @@ def _redigir_analise_rio(
 def _montar_texto_parecer(parecer: dict) -> str:
     """Converte o parecer estruturado em documento técnico em texto puro pronto para download."""
     linhas = [
-        "PARECER TÉCNICO PRELIMINAR AUTOMÁTICO - ETE EVONIK",
+        "PARECER TÉCNICO PRELIMINAR AUTOMÁTICO - FLUENS",
         "=" * 68,
         f"Classificação Geral: {parecer['status_geral']}",
         f"Escopo: {parecer['titulo_escopo']}",

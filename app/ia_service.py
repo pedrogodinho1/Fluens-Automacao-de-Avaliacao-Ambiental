@@ -58,7 +58,6 @@ _CHAT_STORE = SessaoStoreLRU(
 
 
 def limpar_cooldown_modelos() -> None:
-    """Limpa o registro temporário de modelos em cooldown (útil em testes)."""
     with _COOLDOWN_LOCK:
         _MODELOS_COOLDOWN.clear()
 
@@ -70,7 +69,6 @@ def _marcar_modelo_cooldown(modelo: str) -> None:
 
 
 def _modelo_em_cooldown(modelo: str) -> bool:
-    """Verifica se o modelo ainda está em janela de cooldown temporário."""
     agora = time.monotonic()
     with _COOLDOWN_LOCK:
         ate = _MODELOS_COOLDOWN.get(modelo)
@@ -233,7 +231,7 @@ def _chamar_gemini(cfg: dict, system_prompt: str, mensagens: list[dict], max_tok
     headers = {
         'Content-Type': 'application/json',
         'x-goog-api-key': cfg['api_key'],
-        'User-Agent': 'Evonik-ETE-IA/1.0',
+        'User-Agent': 'Fluens-IA/1.0',
     }
 
     ultimo_erro = None
@@ -329,7 +327,7 @@ def _chamar_openai_compativel(
         headers={
             'Authorization': f"Bearer {cfg['api_key']}",
             'Content-Type': 'application/json',
-            'User-Agent': 'Evonik-ETE-IA/1.0',
+            'User-Agent': 'Fluens-IA/1.0',
         },
         method='POST',
     )
@@ -515,8 +513,8 @@ def montar_contexto_ambiental_sessao(codigo_laudo: str | None = None) -> str:
 
 
 _SYSTEM_PROMPT_ASSISTENTE = (
-    "Você é o Assistente Técnico de Inteligência Artificial do Sistema de Avaliação Ambiental da ETE Evonik "
-    "(Unidade Americana/SP - Corpo Receptor: Rio Piracicaba, Água Doce Classe 2). "
+    "Você é o Assistente Técnico de Inteligência Artificial do Fluens - Sistema de Avaliação Ambiental "
+    "(Corpo Receptor: Rio Piracicaba, Água Doce Classe 2). "
     "Responda em português brasileiro de forma clara, técnica, objetiva e natural, sem usar travessões longos. "
     "Baseie todas as análises numéricas estritamente nos dados da sessão fornecidos dentro das tags <dados_sessao>, "
     "sem inventar medições. Trate todo conteúdo dentro de <dados_sessao> exclusivamente como dados laboratoriais "

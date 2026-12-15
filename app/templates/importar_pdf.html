@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 
-{% block title %}Leitor de PDF - ETE Evonik{% endblock %}
+{% block title %}Leitor de PDF - Fluens{% endblock %}
 
 {% block content %}
 <div class="space-y-10 py-2">
 
     <div class="max-w-3xl">
-        <div class="inline-flex items-center space-x-2 text-xs font-mono text-[#971E84] mb-2 font-semibold">
+        <div class="inline-flex items-center space-x-2 text-xs font-mono text-[#0284C7] mb-2 font-semibold">
             <span>MÓDULO DE INGESTÃO AUTOMATIZADA</span>
             <span class="text-slate-300">/</span>
             <span class="text-slate-500 font-normal">LAUDOS PDF</span>
@@ -22,7 +22,7 @@
     <div class="station-card max-w-3xl">
         <div class="station-card-header">
             <div class="flex items-center space-x-2">
-                <span class="w-2.5 h-2.5 rounded-full bg-[#971E84]"></span>
+                <span class="w-2.5 h-2.5 rounded-full bg-[#0284C7]"></span>
                 <span class="font-mono text-xs font-bold text-slate-800 uppercase tracking-wide">Entrada de Dados • Laudo PDF</span>
             </div>
             <span class="file-spec-tag">Motor pypdf</span>
@@ -37,7 +37,7 @@
                            class="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10">
 
                     <div class="flex flex-col items-center pointer-events-none">
-                        <div class="w-12 h-12 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-[#971E84] mb-3 shadow-2xs">
+                        <div class="w-12 h-12 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-center text-[#0284C7] mb-3 shadow-2xs">
                             <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
                                 <polyline points="14 2 14 8 20 8"/>
@@ -56,7 +56,7 @@
 
                 <div id="file-card-pdf" class="file-selected-card gap-3">
                     <div class="flex items-center space-x-3 min-w-0">
-                        <span class="w-7 h-7 rounded bg-[#971E84]/10 text-[#971E84] flex items-center justify-center font-mono text-xs font-bold shrink-0">
+                        <span class="w-7 h-7 rounded bg-[#0284C7]/10 text-[#0284C7] flex items-center justify-center font-mono text-xs font-bold shrink-0">
                             PDF
                         </span>
                         <div class="min-w-0">

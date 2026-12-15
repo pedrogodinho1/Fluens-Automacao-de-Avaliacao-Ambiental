@@ -242,17 +242,14 @@ def _notificar_alteracao_laudos(codigos: list[str] | None = None) -> None:
 
 
 def _obter_id_sessao(criar: bool = True) -> str | None:
-    """Alias interno para obter_id_sessao, mantendo compatibilidade com chamadas legadas."""
     return obter_id_sessao(criar=criar)
 
 
 def _obter_armazenamento_sessao(criar: bool = False) -> OrderedDict[str, LaudoSessao] | None:
-    """Retorna o mapa de laudos isolado da sessão atual com expiração por TTL e limite LRU."""
     return _SESSOES_STORE.obter(criar=criar)
 
 
 def _salvar_laudos_sessao(novos_laudos: dict[str, LaudoSessao]) -> None:
-    """Grava ou atualiza laudos na sessão atual de forma thread-safe e invalida caches dependentes."""
     with _SESSOES_LOCK:
         store = _obter_armazenamento_sessao(criar=True)
         for codigo, laudo in novos_laudos.items():
@@ -264,7 +261,6 @@ def _salvar_laudos_sessao(novos_laudos: dict[str, LaudoSessao]) -> None:
 
 
 def listar_laudos_sessao(ordem_desc: bool = True) -> list:
-    """Retorna as campanhas importadas na sessão atual ordenadas por data de coleta."""
     with _SESSOES_LOCK:
         store = _obter_armazenamento_sessao(criar=False)
         if not store:
@@ -2255,7 +2251,6 @@ def obter_dados_dashboard(campanha_filtro: str = None, parametro_filtro: str = N
 
 
 def excluir_laudo(codigo_laudo: str) -> bool:
-    """Remove uma campanha específica da sessão atual em memória e invalida caches dependentes."""
     with _SESSOES_LOCK:
         store = _obter_armazenamento_sessao(criar=False)
         if not store:
@@ -2267,7 +2262,6 @@ def excluir_laudo(codigo_laudo: str) -> bool:
 
 
 def limpar_todos_laudos() -> int:
-    """Limpa todas as campanhas carregadas na sessão atual em memória e invalida caches dependentes."""
     with _SESSOES_LOCK:
         store = _obter_armazenamento_sessao(criar=False)
         if not store:

@@ -1,4 +1,4 @@
-/* Folha de entrada do Tailwind CSS CLI: tema da marca Evonik e diretorios monitorados */
+/* Folha de entrada do Tailwind CSS CLI: tema da marca Fluens e diretorios monitorados */
 @import "tailwindcss" source(none);
 
 @source "../../templates";
@@ -13,11 +13,11 @@
     --font-sans: "Inter", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", monospace;
 
-    --color-evonik: #971E84;
-    --color-evonik-hover: #7e186e;
-    --color-evonik-dark: #601053;
-    --color-evonik-tint: #fdf5fb;
-    --color-evonik-border: #f2cbe9;
+    --color-fluens: #0284C7;
+    --color-fluens-hover: #0369A1;
+    --color-fluens-dark: #075985;
+    --color-fluens-tint: #f0f9ff;
+    --color-fluens-border: #bae6fd;
 }
 
 @layer base {
