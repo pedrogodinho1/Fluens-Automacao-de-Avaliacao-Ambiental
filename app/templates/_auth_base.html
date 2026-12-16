@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="h-full bg-white">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}Acesso - Fluens{% endblock %}</title>
+{% include '_head_assets.html' %}
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='17') }}">
+</head>
+<body data-clear-loader="true" class="min-h-full bg-white font-sans text-slate-800 antialiased selection:bg-[#0284C7] selection:text-white overflow-x-hidden">
+
+    <div class="auth-shell min-h-screen flex flex-col lg:flex-row">
+
+        <section class="auth-form-pane w-full lg:w-[46%] xl:w-[44%] bg-white flex flex-col justify-between px-6 sm:px-10 py-8 lg:py-10 min-w-0">
+            <div class="flex items-center justify-between">
+                <a href="{{ url_for('auth.login') }}" class="inline-flex items-center gap-2.5 text-slate-900 group">
+                    <img src="{{ url_for('static', filename='images/fluens-logo.png', v='1') }}"
+                         alt="Fluens"
+                         class="w-8 h-8 object-contain shrink-0">
+                    <div>
+                        <span class="block font-bold text-sm tracking-tight text-slate-900 group-hover:text-[#0284C7] transition-colors leading-tight">Fluens</span>
+                        <span class="block text-[10px] font-mono text-slate-500 leading-none mt-0.5">Sistema de Avaliação Ambiental</span>
+                    </div>
+                </a>
+            </div>
+
+            <div class="w-full max-w-[380px] mx-auto my-auto py-8 lg:py-6">
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                    {% if messages %}
+                        <div class="mb-5 space-y-2.5">
+                            {% for category, message in messages %}
+                                <div data-flash-alert class="p-3.5 rounded-lg border text-xs font-medium flex items-center justify-between gap-3 transition-all duration-200 {% if category == 'error' %}bg-rose-50 border-rose-200 text-rose-800{% else %}bg-emerald-50 border-emerald-200 text-emerald-800{% endif %}" role="alert">
+                                    <div class="flex items-center space-x-2">
+                                        <span class="font-bold font-mono">{% if category == 'error' %}[ERRO]{% else %}[SUCESSO]{% endif %}</span>
+                                        <span>{{ message }}</span>
+                                    </div>
+                                    <button type="button"
+                                            data-flash-dismiss
+                                            aria-label="Fechar alerta"
+                                            title="Fechar"
+                                            class="p-1 rounded transition-colors shrink-0 {% if category == 'error' %}text-rose-500 hover:text-rose-800 hover:bg-rose-100{% else %}text-emerald-600 hover:text-emerald-900 hover:bg-emerald-100{% endif %}">
+                                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                                            <line x1="18" y1="6" x2="6" y2="18"/>
+                                            <line x1="6" y1="6" x2="18" y2="18"/>
+                                        </svg>
+                                    </button>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
+                {% endwith %}
+
+                {% block auth_content %}{% endblock %}
+            </div>
+
+            <div class="h-8" aria-hidden="true"></div>
+        </section>
+
+        <aside class="auth-brand-pane hidden lg:flex lg:flex-1 relative overflow-hidden items-center justify-center p-12 xl:p-16">
+            <div class="relative z-10 w-full max-w-lg flex flex-col items-start text-left space-y-5">
+                <div class="w-12 h-1 rounded-full bg-white/40" aria-hidden="true"></div>
+                <h2 class="text-3xl xl:text-4xl font-bold text-white tracking-tight leading-tight">
+                    {% block brand_headline %}Automação completa de laudos laboratoriais e conformidade ambiental.{% endblock %}
+                </h2>
+                <p class="text-sm xl:text-base text-sky-100/90 leading-relaxed max-w-md">
+                    {% block brand_subtext %}Importação de Excel e PDF, conferência pela norma mais restritiva, previsões estatísticas e alertas técnicos em um único painel.{% endblock %}
+                </p>
+            </div>
+        </aside>
+
+    </div>
+
+    <div id="page-loader" class="page-loader-overlay" role="status" aria-label="Carregando" aria-live="polite" aria-busy="false" hidden>
+        <span class="fluens-spinner" aria-hidden="true"></span>
+    </div>
+
+    <script src="{{ url_for('static', filename='js/loader-init.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js', v='10') }}"></script>
+    <script src="{{ url_for('static', filename='js/auth.js', v='3') }}"></script>
+</body>
+</html>

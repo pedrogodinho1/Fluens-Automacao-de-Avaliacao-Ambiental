@@ -483,7 +483,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const seqAtual = ++dashboardReqSeq;
 
         if (alertaErro) alertaErro.classList.add('hidden');
-        if (window.EteLoader) window.EteLoader.show();
+        if (window.FluensLoader) window.FluensLoader.show();
         try {
             const resp = await fetch(`${urlApiDashboard}?${params.toString()}`, {
                 signal: dashboardAbortCtrl ? dashboardAbortCtrl.signal : undefined
@@ -508,10 +508,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             if (alertaErro) alertaErro.classList.remove('hidden');
         } finally {
-            if (seqAtual === dashboardReqSeq && window.EteLoader) {
+            if (seqAtual === dashboardReqSeq && window.FluensLoader) {
                 const restante = Math.max(0, 180 - (Date.now() - inicio));
                 setTimeout(() => {
-                    if (seqAtual === dashboardReqSeq) window.EteLoader.hide(true);
+                    if (seqAtual === dashboardReqSeq) window.FluensLoader.hide(true);
                 }, restante);
             }
         }

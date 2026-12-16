@@ -48,7 +48,7 @@ if errorlevel 1 (
 )
 
 :check_deps
-"%VENV_PY%" -c "import flask, flask_sqlalchemy, pandas, openpyxl, pypdf, xhtml2pdf, dotenv" >nul 2>&1
+"%VENV_PY%" -c "import flask, flask_login, flask_sqlalchemy, pandas, openpyxl, pypdf, xhtml2pdf, dotenv" >nul 2>&1
 if errorlevel 1 (
     echo [2/3] Instalando dependencias de requirements.txt...
     "%VENV_PY%" -m pip install --no-warn-script-location -r "%~dp0requirements.txt"

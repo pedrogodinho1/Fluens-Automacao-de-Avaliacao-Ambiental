@@ -5,8 +5,10 @@ import re
 import secrets
 import zipfile
 from flask import render_template, request, redirect, url_for, flash, send_file, jsonify, session, make_response
+from flask_login import current_user
 from werkzeug.exceptions import HTTPException
 from app import app
+from app.auth_service import url_destino_segura
 from app.services import (
     listar_laudos_sessao,
     importar_relatorio_excel,
@@ -125,7 +127,45 @@ def _redirecionar_origem(origem: str):
         return redirect(url_for('dashboard'))
     if origem == 'importar_pdf':
         return redirect(url_for('importar_pdf'))
+    if origem == 'login':
+        return redirect(url_for('auth.login'))
+    if origem == 'cadastro':
+        return redirect(url_for('auth.cadastro'))
+    if origem == 'esqueci_senha':
+        return redirect(url_for('auth.esqueci_senha'))
     return redirect(url_for('index'))
+
+
+# Lista explícita de endpoints liberados sem login (deny-by-default para novas rotas)
+_ENDPOINTS_PUBLICOS = frozenset({
+    'static',
+    'auth.login',
+    'auth.cadastro',
+    'auth.logout',
+    'auth.esqueci_senha',
+    'auth.redefinir_senha',
+    'auth.api_csrf',
+    'auth.api_me',
+    'auth.api_login',
+    'auth.api_cadastro',
+    'auth.api_logout',
+    'auth.api_esqueci_senha',
+    'auth.api_redefinir_senha',
+})
+
+
+@app.before_request
+def exigir_autenticacao_global():
+    """Bloqueia acesso anônimo às rotas internas usando allowlist explícita de endpoints públicos."""
+    endpoint = request.endpoint
+    if endpoint is None or endpoint in _ENDPOINTS_PUBLICOS:
+        return None
+    if current_user.is_authenticated:
+        return None
+    if request.path.startswith('/api/') or request.is_json:
+        return jsonify({'erro': 'Autenticação necessária para acessar este recurso.'}), 401
+    proximo = url_destino_segura(request.full_path.rstrip('?'), padrao='/')
+    return redirect(url_for('auth.login', next=proximo))
 
 
 @app.before_request
@@ -137,10 +177,19 @@ def validar_csrf():
     token_enviado = request.form.get('csrf_token') or request.headers.get('X-CSRF-Token', '')
     if not token_sessao or not token_enviado or not hmac.compare_digest(token_sessao, token_enviado):
         mensagem = "Sessão expirada ou requisição inválida. Recarregue a página e tente novamente."
-        if request.path.startswith('/api/'):
+        if request.path.startswith('/api/') or request.is_json:
             return jsonify({'erro': mensagem}), 403
         flash(mensagem, "error")
-        origem = 'importar_pdf' if request.path == '/importar-pdf' else request.form.get('origem', 'index')
+        mapa_rotas = {
+            '/importar-pdf': 'importar_pdf',
+            '/login': 'login',
+            '/cadastro': 'cadastro',
+            '/esqueci-senha': 'esqueci_senha',
+        }
+        if request.path.startswith('/redefinir-senha/'):
+            origem = 'esqueci_senha'
+        else:
+            origem = mapa_rotas.get(request.path) or request.form.get('origem', 'index')
         return _redirecionar_origem(origem)
     return None
 

@@ -162,47 +162,86 @@ class SessaoStoreLRU:
             self._ultimo_acesso.clear()
 
 
-class RateLimiterSessao:
+class RateLimiterChave:
     """
-    Limitador de taxa em memória por janela deslizante e por sessão de navegador,
-    usado para proteger rotas que consomem APIs externas de IA ou disparos de e-mail.
+    Limitador de taxa em memória por janela deslizante para qualquer chave
+    (ex.: IP + e-mail em rotas de autenticação), com limite LRU de chaves ativas.
     """
 
-    def __init__(self, max_requisicoes: int, janela_segundos: int = 60, max_chaves: int = 500):
+    def __init__(self, max_requisicoes: int, janela_segundos: int = 60, max_chaves: int = 1000):
         self._max_requisicoes = max_requisicoes
         self._janela_segundos = janela_segundos
         self._max_chaves = max_chaves
         self._lock = threading.RLock()
         self._historico: OrderedDict[str, deque] = OrderedDict()
 
-    def permitir(self, escopo: str = 'geral') -> bool:
-        if has_app_context() and not current_app.config.get('RATELIMIT_ENABLED', True):
-            return True
+    def _desabilitado(self) -> bool:
+        return has_app_context() and not current_app.config.get('RATELIMIT_ENABLED', True)
 
-        sid = obter_id_sessao(criar=True) or '__cli__'
-        chave = f"{escopo}:{sid}"
-        agora = time.monotonic()
+    def _obter_fila_limpa(self, chave: str, agora: float, criar: bool) -> deque | None:
         corte = agora - self._janela_segundos
+        fila = self._historico.get(chave)
+        if fila is None:
+            if not criar:
+                return None
+            fila = deque()
+            self._historico[chave] = fila
+            while len(self._historico) > self._max_chaves:
+                self._historico.popitem(last=False)
+        else:
+            self._historico.move_to_end(chave)
 
+        while fila and fila[0] <= corte:
+            fila.popleft()
+        return fila
+
+    def excedido(self, chave: str) -> bool:
+        if self._desabilitado():
+            return False
+        agora = time.monotonic()
         with self._lock:
-            fila = self._historico.get(chave)
-            if fila is None:
-                fila = deque()
-                self._historico[chave] = fila
-                while len(self._historico) > self._max_chaves:
-                    self._historico.popitem(last=False)
-            else:
-                self._historico.move_to_end(chave)
+            fila = self._obter_fila_limpa(chave, agora, criar=False)
+            return fila is not None and len(fila) >= self._max_requisicoes
 
-            while fila and fila[0] <= corte:
-                fila.popleft()
+    def registrar(self, chave: str) -> None:
+        if self._desabilitado():
+            return
+        agora = time.monotonic()
+        with self._lock:
+            fila = self._obter_fila_limpa(chave, agora, criar=True)
+            fila.append(agora)
 
+    def permitir(self, chave: str) -> bool:
+        if self._desabilitado():
+            return True
+        agora = time.monotonic()
+        with self._lock:
+            fila = self._obter_fila_limpa(chave, agora, criar=True)
             if len(fila) >= self._max_requisicoes:
                 return False
-
             fila.append(agora)
             return True
+
+    def resetar(self, chave: str) -> None:
+        with self._lock:
+            self._historico.pop(chave, None)
 
     def limpar(self) -> None:
         with self._lock:
             self._historico.clear()
+
+
+class RateLimiterSessao(RateLimiterChave):
+    """
+    Limitador de taxa em memória isolado por sessão de navegador,
+    usado para proteger rotas que consomem APIs externas de IA ou disparos de e-mail.
+    """
+
+    def __init__(self, max_requisicoes: int, janela_segundos: int = 60, max_chaves: int = 500):
+        super().__init__(max_requisicoes=max_requisicoes, janela_segundos=janela_segundos, max_chaves=max_chaves)
+
+    def permitir(self, escopo: str = 'geral') -> bool:
+        if self._desabilitado():
+            return True
+        sid = obter_id_sessao(criar=True) or '__cli__'
+        return super().permitir(f"{escopo}:{sid}")

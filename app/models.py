@@ -1,10 +1,13 @@
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
 import math
 import re
 import threading
 import unicodedata
+from flask_login import UserMixin
+from werkzeug.security import check_password_hash, generate_password_hash
 from app import db
 
 
@@ -567,3 +570,71 @@ class LimiteLegal(db.Model):
 
     def __repr__(self):
         return f"<LimiteLegal {self.parametro} ({self.unidade})>"
+
+
+def _agora_utc_naive() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+PAPEIS_USUARIO = ('usuario', 'admin')
+
+
+class Usuario(UserMixin, db.Model):
+    """
+    Conta de acesso ao Fluens. O campo token_versao entra no identificador de sessão
+    do Flask-Login e nos tokens de recuperação, invalidando sessões antigas após troca de senha.
+    """
+    __bind_key__ = 'auth'
+    __tablename__ = 'usuarios'
+    __table_args__ = (
+        db.CheckConstraint("papel IN ('usuario', 'admin')", name='ck_usuarios_papel_valido'),
+        db.CheckConstraint('token_versao >= 1', name='ck_usuarios_token_versao_pos'),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    nome = db.Column(db.String(120), nullable=False)
+    email = db.Column(db.String(254), unique=True, nullable=False, index=True)
+    senha_hash = db.Column(db.String(255), nullable=False)
+    papel = db.Column(db.String(20), nullable=False, default='usuario', index=True)
+    ativo = db.Column(db.Boolean, nullable=False, default=True, index=True)
+    token_versao = db.Column(db.Integer, nullable=False, default=1)
+    criado_em = db.Column(db.DateTime, nullable=False, default=_agora_utc_naive)
+    atualizado_em = db.Column(db.DateTime, nullable=False, default=_agora_utc_naive, onupdate=_agora_utc_naive)
+    ultimo_login_em = db.Column(db.DateTime, nullable=True)
+
+    @property
+    def is_active(self) -> bool:
+        return bool(self.ativo)
+
+    @property
+    def eh_admin(self) -> bool:
+        return self.papel == 'admin'
+
+    def get_id(self) -> str:
+        return f"{self.id}:{self.token_versao}"
+
+    def definir_senha(self, senha: str, invalidar_sessoes: bool = True) -> None:
+        self.senha_hash = generate_password_hash(senha)
+        if invalidar_sessoes and self.id is not None:
+            self.token_versao = (self.token_versao or 1) + 1
+
+    def verificar_senha(self, senha: str) -> bool:
+        if not senha or not self.senha_hash:
+            return False
+        return check_password_hash(self.senha_hash, senha)
+
+    def para_dict(self) -> dict:
+        return {
+            'id': self.id,
+            'nome': self.nome,
+            'email': self.email,
+            'papel': self.papel,
+            'eh_admin': self.eh_admin,
+            'ativo': bool(self.ativo),
+            'criado_em': self.criado_em.isoformat() if self.criado_em else None,
+            'atualizado_em': self.atualizado_em.isoformat() if self.atualizado_em else None,
+            'ultimo_login_em': self.ultimo_login_em.isoformat() if self.ultimo_login_em else None,
+        }
+
+    def __repr__(self):
+        return f"<Usuario {self.email} ({self.papel})>"

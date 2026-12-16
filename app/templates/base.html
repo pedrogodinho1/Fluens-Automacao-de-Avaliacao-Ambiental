@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% block title %}Fluens - Sistema de Avaliação Ambiental{% endblock %}</title>
 {% include '_head_assets.html' %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='11') }}">
-    <script src="{{ url_for('static', filename='js/sidebar-init.js', v='1') }}"></script>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='17') }}">
+    <script src="{{ url_for('static', filename='js/sidebar-init.js', v='2') }}"></script>
 </head>
 <body class="min-h-full font-sans text-slate-800 antialiased blueprint-grid selection:bg-[#0284C7] selection:text-white overflow-x-hidden">
 
@@ -139,7 +139,39 @@
             </div>
         </nav>
 
-        <div class="sidebar-footer hidden lg:block">
+        <div class="sidebar-footer space-y-2">
+            {% if current_user.is_authenticated %}
+            <div class="sidebar-user-card" title="{{ current_user.nome }} ({{ current_user.email }})">
+                <span class="sidebar-user-avatar shrink-0" aria-hidden="true">
+                    {{ current_user.nome[:1]|upper }}
+                </span>
+                <div class="sidebar-user-meta min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5 min-w-0">
+                        <span class="text-xs font-semibold text-slate-900 truncate">{{ current_user.nome }}</span>
+                        {% if current_user.eh_admin %}
+                        <span class="px-1.5 py-0.5 rounded bg-[#f0f9ff] border border-[#bae6fd] text-[9px] font-mono font-bold text-[#0284C7] uppercase shrink-0">Admin</span>
+                        {% endif %}
+                    </div>
+                    <p class="text-[10px] font-mono text-slate-500 truncate leading-tight">{{ current_user.email }}</p>
+                </div>
+            </div>
+
+            <form action="{{ url_for('auth.logout') }}" method="POST" class="w-full">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit"
+                        title="Sair da conta"
+                        aria-label="Sair da conta"
+                        class="sidebar-logout-btn">
+                    <svg class="shrink-0" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+                        <polyline points="16 17 21 12 16 7"/>
+                        <line x1="21" y1="12" x2="9" y2="12"/>
+                    </svg>
+                    <span class="sidebar-nav-label">Sair</span>
+                </button>
+            </form>
+            {% endif %}
+
             <button type="button"
                     id="sidebar-collapse-btn"
                     title="Recolher menu lateral"
@@ -199,7 +231,7 @@
         <span class="fluens-spinner" aria-hidden="true"></span>
     </div>
 
-    <script src="{{ url_for('static', filename='js/loader-init.js', v='1') }}"></script>
-    <script src="{{ url_for('static', filename='js/app.js', v='8') }}"></script>
+    <script src="{{ url_for('static', filename='js/loader-init.js', v='2') }}"></script>
+    <script src="{{ url_for('static', filename='js/app.js', v='10') }}"></script>
 </body>
 </html>

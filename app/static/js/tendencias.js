@@ -509,7 +509,7 @@ document.addEventListener('DOMContentLoaded', function () {
         const inicio = Date.now();
 
         if (erroBanner) erroBanner.classList.add('hidden');
-        if (window.EteLoader) window.EteLoader.show();
+        if (window.FluensLoader) window.FluensLoader.show();
         try {
             const resp = await fetch(`${apiUrl}?${params.toString()}`, {
                 headers: { 'Accept': 'application/json' },
@@ -530,10 +530,10 @@ document.addEventListener('DOMContentLoaded', function () {
             if (erroTexto) erroTexto.textContent = 'Não foi possível atualizar as tendências e previsões.';
             if (erroBanner) erroBanner.classList.remove('hidden');
         } finally {
-            if (seqAtual === tendenciasReqSeq && window.EteLoader) {
+            if (seqAtual === tendenciasReqSeq && window.FluensLoader) {
                 const restante = Math.max(0, 180 - (Date.now() - inicio));
                 setTimeout(function () {
-                    if (seqAtual === tendenciasReqSeq) window.EteLoader.hide(true);
+                    if (seqAtual === tendenciasReqSeq) window.FluensLoader.hide(true);
                 }, restante);
             }
         }

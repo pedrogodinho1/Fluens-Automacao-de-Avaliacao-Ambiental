@@ -1,7 +1,8 @@
-"""Carga inicial das tabelas de referência ambiental no SQLite (P1-P4, normas e limites legais)."""
+"""Carga inicial das tabelas de referência ambiental e do administrador padrão no SQLite."""
+import os
 from sqlalchemy.exc import IntegrityError
 from app import app, db
-from app.models import PontoColeta, Legislacao, LimiteLegal, invalidar_cache_referencia
+from app.models import PontoColeta, Legislacao, LimiteLegal, Usuario, invalidar_cache_referencia
 
 
 def obter_pontos_coleta():
@@ -478,12 +479,67 @@ def obter_limites_legais():
     ]
 
 
-def garantir_banco_referencia(recriar: bool = False, verboso: bool = False):
-    """Cria as tabelas de referência no SQLite se ausentes e popula normas e parâmetros padrão."""
+def garantir_banco_auth(recriar: bool = False, verboso: bool = False):
+    """
+    Cria a tabela de autenticação no banco isolado (auth.db).
+    Só cadastra o administrador inicial quando ADMIN_EMAIL e ADMIN_SENHA estiverem definidos no .env.
+    """
     with app.app_context():
         if recriar:
-            db.drop_all()
-        db.create_all()
+            db.drop_all(bind_key='auth')
+        db.create_all(bind_key='auth')
+
+        # Em sistemas POSIX restringe a leitura do arquivo auth.db somente ao dono do processo
+        auth_uri = app.config.get('SQLALCHEMY_BINDS', {}).get('auth', '')
+        if auth_uri.startswith('sqlite:///') and os.name != 'nt':
+            caminho_auth = auth_uri.replace('sqlite:///', '', 1)
+            if os.path.exists(caminho_auth):
+                try:
+                    os.chmod(caminho_auth, 0o600)
+                except OSError:
+                    pass
+
+        if Usuario.query.filter_by(papel='admin').count() > 0:
+            return
+
+        admin_email = (os.environ.get('ADMIN_EMAIL') or '').strip().lower()
+        admin_senha = os.environ.get('ADMIN_SENHA') or ''
+        if not admin_email or not admin_senha:
+            return
+
+        admin_nome = (os.environ.get('ADMIN_NOME') or 'Administrador Fluens').strip()
+        if Usuario.query.filter_by(email=admin_email).first() is not None:
+            return
+
+        admin = Usuario(
+            nome=admin_nome,
+            email=admin_email,
+            papel='admin',
+            ativo=True,
+            token_versao=1,
+        )
+        admin.definir_senha(admin_senha, invalidar_sessoes=False)
+        try:
+            db.session.add(admin)
+            db.session.commit()
+            if verboso:
+                print(f"[OK] Administrador inicial cadastrado em auth.db ({admin_email}).")
+        except IntegrityError:
+            db.session.rollback()
+        except Exception:
+            db.session.rollback()
+            raise
+
+
+def garantir_banco_referencia(recriar: bool = False, verboso: bool = False):
+    """
+    Cria e popula apenas o banco de referência ambiental (monitoramento.db),
+    preservando as contas gravadas no banco isolado de autenticação (auth.db).
+    """
+    with app.app_context():
+        if recriar:
+            db.drop_all(bind_key=None)
+        db.create_all(bind_key=None)
 
         alterado = False
         if PontoColeta.query.count() == 0:
@@ -512,7 +568,7 @@ def garantir_banco_referencia(recriar: bool = False, verboso: bool = False):
                 db.session.commit()
                 invalidar_cache_referencia()
                 if verboso:
-                    print("\nBanco de dados populado e pronto como referência para leitura de laudos e emissão de relatórios!")
+                    print("\nBanco de referência ambiental populado e pronto!")
             except IntegrityError:
                 # Outro worker pode ter populado o banco de referência simultaneamente
                 db.session.rollback()
@@ -522,3 +578,5 @@ def garantir_banco_referencia(recriar: bool = False, verboso: bool = False):
                 raise
         elif recriar:
             invalidar_cache_referencia()
+
+    garantir_banco_auth(recriar=False, verboso=verboso)

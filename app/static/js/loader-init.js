@@ -1,10 +1,10 @@
 (function () {
     try {
         if (document.body && document.body.dataset.clearLoader === 'true') {
-            sessionStorage.removeItem('ete_nav_loading');
+            sessionStorage.removeItem('fluens_nav_loading');
             return;
         }
-        if (sessionStorage.getItem('ete_nav_loading') === '1') {
+        if (sessionStorage.getItem('fluens_nav_loading') === '1') {
             const el = document.getElementById('page-loader');
             if (el) {
                 el.hidden = false;

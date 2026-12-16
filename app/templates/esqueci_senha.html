@@ -1,0 +1,51 @@
+{% extends "_auth_base.html" %}
+
+{% block title %}Recuperar senha - Fluens{% endblock %}
+
+{% block brand_headline %}Recupere o acesso com link seguro e temporário.{% endblock %}
+
+{% block auth_content %}
+<div class="space-y-6">
+    <div class="text-center">
+        <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+            Esqueci minha senha
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-500 mt-1.5 leading-relaxed">
+            Informe o e-mail da sua conta para receber um link de redefinição.
+        </p>
+    </div>
+
+    <form action="{{ url_for('auth.esqueci_senha') }}" method="POST" class="space-y-5" data-upload-form data-loading-text="Enviando...">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <div class="auth-field">
+            <label for="reset-email" class="auth-field-label">E-mail</label>
+            <div class="auth-input-wrap">
+                <svg class="auth-input-icon shrink-0" xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect width="20" height="16" x="2" y="4" rx="2"/>
+                    <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+                </svg>
+                <input id="reset-email"
+                       type="email"
+                       name="email"
+                       required
+                       maxlength="254"
+                       autocomplete="email"
+                       placeholder="usuario@empresa.com"
+                       class="auth-input">
+            </div>
+        </div>
+
+        <button type="submit" class="btn-industrial-primary w-full justify-center py-2.5 text-sm">
+            <span data-submit-label>Enviar instruções</span>
+        </button>
+    </form>
+
+    <p class="text-center text-xs text-slate-500 pt-1">
+        Lembrou sua senha?
+        <a href="{{ url_for('auth.login') }}" class="font-semibold text-[#0284C7] hover:text-[#0369A1] hover:underline transition-colors">
+            Voltar ao login
+        </a>
+    </p>
+</div>
+{% endblock %}

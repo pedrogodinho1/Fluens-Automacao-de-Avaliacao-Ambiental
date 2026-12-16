@@ -564,6 +564,25 @@ def _executar_despacho(
     return 'simulacao'
 
 
+def enviar_email_transacional(destinatario: str, assunto: str, html: str, texto: str) -> dict:
+    """Envia um e-mail transacional único reaproveitando o provedor configurado (SMTP, Resend, Brevo ou Simulação)."""
+    validos, invalidos = validar_e_normalizar_destinatarios(destinatario)
+    if not validos or invalidos:
+        raise ValueError("Endereço de e-mail do destinatário é inválido.")
+
+    cfg = carregar_configuracao_email()
+    assunto_limpo = _limpar_cabecalho(assunto, max_len=240)
+    modo = _executar_despacho(
+        cfg=cfg,
+        destinatarios=[validos[0]],
+        assunto=assunto_limpo,
+        html=html,
+        texto=texto,
+        anexo_pdf=None,
+    )
+    return {'enviado': True, 'modo': modo, 'destinatario': validos[0]}
+
+
 def enviar_alerta_laudo(
     codigo_laudo: str,
     destinatarios_raw=None,

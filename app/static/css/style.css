@@ -276,7 +276,8 @@
     }
 
     html.sidebar-collapsed .sidebar-brand-text,
-    html.sidebar-collapsed .sidebar-nav-label {
+    html.sidebar-collapsed .sidebar-nav-label,
+    html.sidebar-collapsed .sidebar-user-meta {
         display: none;
     }
 
@@ -311,6 +312,12 @@
         padding: 12px 10px;
     }
 
+    html.sidebar-collapsed .sidebar-user-card {
+        justify-content: center;
+        padding: 6px;
+    }
+
+    html.sidebar-collapsed .sidebar-logout-btn,
     html.sidebar-collapsed .sidebar-collapse-btn {
         justify-content: center;
         padding: 9px;
@@ -319,6 +326,149 @@
     html.sidebar-collapsed .sidebar-collapse-icon {
         transform: rotate(180deg);
     }
+}
+
+.sidebar-user-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #ffffff;
+    border: 1px solid var(--border-light);
+}
+
+.sidebar-user-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
+    background: var(--fluens-tint);
+    border: 1px solid var(--fluens-border);
+    color: var(--fluens-primary);
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.sidebar-logout-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 11px;
+    border-radius: 8px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: #64748b;
+    background: transparent;
+    border: 1px solid transparent;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+}
+
+.sidebar-logout-btn:hover {
+    background: #fef2f2;
+    color: #b91c1c;
+    border-color: #fecaca;
+}
+
+.auth-brand-pane {
+    background-color: var(--fluens-primary);
+    background-size: 28px 28px;
+    background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+    border-radius: 0;
+    border: none;
+}
+
+.auth-field {
+    position: relative;
+}
+
+.auth-field-label {
+    position: absolute;
+    top: -9px;
+    left: 11px;
+    z-index: 2;
+    background: #ffffff;
+    padding: 0 6px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6875rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: #334155;
+    line-height: 1.4;
+    pointer-events: none;
+}
+
+.auth-input-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: #ffffff;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    padding: 0 12px;
+    height: 46px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.auth-input-wrap:hover {
+    border-color: #94a3b8;
+}
+
+.auth-input-wrap:focus-within {
+    border-color: #475569;
+    box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.06);
+}
+
+.auth-field:focus-within .auth-field-label {
+    color: #0f172a;
+}
+
+.auth-input-icon {
+    color: #94a3b8;
+    transition: color 0.15s ease;
+}
+
+.auth-input-wrap:focus-within .auth-input-icon {
+    color: #475569;
+}
+
+.auth-input {
+    width: 100%;
+    min-width: 0;
+    height: 100%;
+    border: none;
+    background: transparent;
+    font-size: 0.875rem;
+    color: var(--text-main);
+    outline: none;
+}
+
+.auth-input::placeholder {
+    color: #94a3b8;
+}
+
+.auth-eye-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+    border-radius: 6px;
+    color: #94a3b8;
+    background: transparent;
+    border: none;
+    transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.auth-eye-btn:hover {
+    color: #334155;
+    background: #f1f5f9;
 }
 
 .station-card {
@@ -597,10 +747,14 @@
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.table-search-input:hover:not(:disabled) {
+    border-color: var(--border-strong);
+}
+
 .table-search-input:focus {
     outline: none;
-    border-color: var(--fluens-primary);
-    box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.1);
+    border-color: #475569;
+    box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.06);
 }
 
 .table-search-input:disabled {

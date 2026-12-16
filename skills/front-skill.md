@@ -111,9 +111,9 @@ Sempre aplique `font-variant-numeric: tabular-nums` (ou `tabular-nums`) em núme
   - Mantenha a compatibilidade com o modo recolhido (`html.sidebar-collapsed`), onde textos `.sidebar-nav-label` e `.sidebar-brand-text` ficam ocultos e apenas os ícones permanecem centralizados.
 
 ### Páginas isoladas (sem sidebar)
-Telas como login ou recuperação de acesso não devem exibir a sidebar nem o menu de módulos internos:
-- Inclua `{% include '_head_assets.html' %}` e `<link rel="stylesheet" href="{{ url_for('static', filename='css/style.css', v='...') }}">`.
-- Aplique `blueprint-grid` no `<body>`, centralize o conteúdo com `min-h-screen flex flex-col items-center justify-center px-4 py-10` e use `.station-card` (largura `max-w-md w-full`) com a marca Fluens (`fluens-logo.png` + `Fluens` + subtítulo) no topo.
+Telas de autenticação (login, cadastro, esqueci minha senha e redefinição) estendem `_auth_base.html` em layout dividido (split-screen):
+- Coluna esquerda (`bg-white`, `lg:w-[46%] xl:w-[44%]`): marca compacta no topo (`fluens-logo.png`), formulário centralizado (`max-w-[380px]`) com campos `.auth-field` / `.auth-input-wrap`, ícones Lucide SVG, alternador de senha em `auth.js` e botão `.btn-industrial-primary` em largura total.
+- Painel direito (`hidden lg:flex lg:flex-1`, `.auth-brand-pane`): fundo azul Fluens (`#0284C7`) com grade blueprint branca sutil, linha divisória reta sem bordas nem cantos arredondados e bloco tipográfico branco em destaque (`text-3xl xl:text-4xl`).
 - A exceção intencional de tema escuro (`#1a1a1a`) é exclusiva da página `erro.html`.
 
 ## Componentes existentes
@@ -127,7 +127,7 @@ Reutilize as classes já definidas em `app/static/css/style.css` antes de criar 
   - `.btn-industrial-secondary`: ações auxiliares, voltar, cancelar, filtros ou links secundários.
   - `.btn-industrial-danger`: exclusão, revogação, limpeza ou encerramento destrutivo.
 - Tabelas: `<div class="overflow-x-auto"><table class="lab-table">` com cabeçalhos monoespaçados em caixa alta e hover suave `rgba(2, 132, 199, 0.02)`.
-- Campos de formulário e busca: `.table-search-input` para selects e buscas compactas; para formulários completos (como login e cadastro de usuários), siga o mesmo estilo base (`rounded-[7px] border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-[#0284C7] focus:ring-3 focus:ring-[#0284C7]/10`), com labels em `text-[11px] font-mono uppercase tracking-wider text-slate-600`.
+- Campos de formulário e busca: `.table-search-input` para selects e buscas compactas e `.auth-field` / `.auth-input-wrap` para formulários de autenticação. O foco de todos os campos deve ser discreto em grafite (`border-color: #475569` e `box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.06)`), sem brilho azul forte.
 - Selos e metadados: `.stamp-badge` combinado com `.stamp-conforme`, `.stamp-violacao`, `.stamp-atencao` ou `.stamp-info`; `.file-spec-tag` para tags técnicas curtas.
 - Dropzone de upload: `.industrial-dropzone` e `.file-selected-card`.
 - Mensagens flash: use o padrão `data-flash-alert` com prefixo `[ERRO]` ou `[SUCESSO]` e botão `data-flash-dismiss`.

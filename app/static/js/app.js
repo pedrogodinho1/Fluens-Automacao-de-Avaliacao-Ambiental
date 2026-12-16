@@ -94,7 +94,7 @@ document.addEventListener('DOMContentLoaded', function () {
             atualizarBotaoRecolher();
             collapseBtn.addEventListener('click', function () {
                 const recolhido = document.documentElement.classList.toggle('sidebar-collapsed');
-                safeLocalSet('ete_sidebar_collapsed', recolhido ? '1' : '0');
+                safeLocalSet('fluens_sidebar_collapsed', recolhido ? '1' : '0');
                 atualizarBotaoRecolher();
                 setTimeout(function () {
                     window.dispatchEvent(new Event('resize'));
@@ -163,7 +163,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         function hide(suave) {
             clearTimeout(hideTimer);
-            safeSessionRemove('ete_nav_loading');
+            safeSessionRemove('fluens_nav_loading');
             overlay.classList.remove('visible');
             overlay.setAttribute('aria-busy', 'false');
             if (suave) {
@@ -175,9 +175,9 @@ document.addEventListener('DOMContentLoaded', function () {
             }
         }
 
-        window.EteLoader = { show, hide };
+        window.FluensLoader = { show, hide };
 
-        if (safeSessionGet('ete_nav_loading') === '1') {
+        if (safeSessionGet('fluens_nav_loading') === '1') {
             hideTimer = setTimeout(() => hide(true), 220);
         }
 
@@ -205,18 +205,18 @@ document.addEventListener('DOMContentLoaded', function () {
             } catch (_err) {
                 return;
             }
-            safeSessionSet('ete_nav_loading', '1');
+            safeSessionSet('fluens_nav_loading', '1');
             show();
         });
 
         document.addEventListener('submit', function (e) {
             if (e.defaultPrevented) return;
-            safeSessionSet('ete_nav_loading', '1');
+            safeSessionSet('fluens_nav_loading', '1');
             show();
         });
 
         window.addEventListener('pageshow', function (e) {
-            if (e.persisted || safeSessionGet('ete_nav_loading') === '1') {
+            if (e.persisted || safeSessionGet('fluens_nav_loading') === '1') {
                 hide(false);
             }
         });
@@ -335,17 +335,34 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    /**
+     * Fecha alertas flash automaticamente após 10 segundos e cancela o timer se fechados manualmente.
+     */
     function initFlashAlerts() {
-        document.querySelectorAll('[data-flash-dismiss]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                const alerta = btn.closest('[data-flash-alert]');
-                if (!alerta) return;
-                alerta.style.opacity = '0';
-                alerta.style.transform = 'translateY(-4px)';
-                setTimeout(function () {
-                    alerta.remove();
-                }, 180);
-            });
+        const AUTO_DISMISS_MS = 10000;
+
+        function fecharAlerta(alerta) {
+            if (!alerta || alerta.dataset.closing === '1') return;
+            alerta.dataset.closing = '1';
+            alerta.style.opacity = '0';
+            alerta.style.transform = 'translateY(-4px)';
+            setTimeout(function () {
+                alerta.remove();
+            }, 180);
+        }
+
+        document.querySelectorAll('[data-flash-alert]').forEach(function (alerta) {
+            const timer = setTimeout(function () {
+                fecharAlerta(alerta);
+            }, AUTO_DISMISS_MS);
+
+            const btn = alerta.querySelector('[data-flash-dismiss]');
+            if (btn) {
+                btn.addEventListener('click', function () {
+                    clearTimeout(timer);
+                    fecharAlerta(alerta);
+                });
+            }
         });
 
         document.querySelectorAll('[data-dismiss-target]').forEach(function (btn) {
