@@ -26,12 +26,12 @@
                     </svg>
                 </button>
 
-                <a href="{{ url_for('index') }}" class="flex items-center gap-2.5 text-slate-900 min-w-0 group">
+                <a href="{{ url_for('index') }}" class="flex items-center gap-2.5 text-slate-900 min-w-0">
                     <img src="{{ url_for('static', filename='images/fluens-logo.png', v='1') }}"
                          alt="Fluens"
                          class="w-7 h-7 object-contain shrink-0">
                     <div class="min-w-0">
-                        <span class="block font-bold text-sm tracking-tight text-slate-900 group-hover:text-[#0284C7] transition-colors truncate leading-tight">Fluens</span>
+                        <span class="block font-bold text-sm tracking-tight text-slate-900 truncate leading-tight">Fluens</span>
                         <span class="block text-[10px] text-slate-500 font-mono truncate leading-none mt-0.5">Sistema de Avaliação Ambiental</span>
                     </div>
                 </a>
@@ -43,13 +43,13 @@
 
     <aside id="app-sidebar" class="app-sidebar" aria-label="Menu lateral de navegação">
         <div class="sidebar-header">
-            <a href="{{ url_for('index') }}" class="sidebar-brand group" title="Fluens - Sistema de Avaliação Ambiental">
+            <a href="{{ url_for('index') }}" class="sidebar-brand" title="Fluens - Sistema de Avaliação Ambiental">
                 <img src="{{ url_for('static', filename='images/fluens-logo.png', v='1') }}"
                      alt="Fluens"
                      class="w-9 h-9 object-contain shrink-0">
                 <div class="sidebar-brand-text min-w-0">
                     <div class="flex items-center space-x-2">
-                        <span class="font-bold text-sm tracking-tight text-slate-900 group-hover:text-[#0284C7] transition-colors truncate">Fluens</span>
+                        <span class="font-bold text-sm tracking-tight text-slate-900 truncate">Fluens</span>
                     </div>
                     <p class="text-[11px] text-slate-500 font-mono leading-none mt-0.5 truncate">Sistema de Avaliação Ambiental</p>
                 </div>
