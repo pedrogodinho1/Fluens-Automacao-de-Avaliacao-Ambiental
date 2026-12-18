@@ -1,5 +1,6 @@
 from flask import Blueprint, current_app, jsonify, redirect, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
+from app.admin_service import registrar_log_auditoria
 from app.ia_service import (
     gerar_diagnostico_executivo_ia,
     limpar_historico_chat,
@@ -8,7 +9,7 @@ from app.ia_service import (
     responder_pergunta_ambiental_ia,
 )
 from app.services import listar_laudos_sessao
-from app.utils import RateLimiterSessao
+from app.utils import RateLimiterSessao, ler_json_dict
 
 
 ia_bp = Blueprint('ia', __name__)
@@ -47,11 +48,18 @@ def api_ia_perguntar():
     if not ia_rate_limiter.permitir('ia'):
         return jsonify({'erro': 'Muitas consultas em sequência. Aguarde alguns instantes e tente novamente.'}), 429
 
-    payload = request.get_json(silent=True) or {}
+    payload = ler_json_dict(request)
     pergunta = payload.get('pergunta', '')
     codigo_laudo = payload.get('codigo_laudo', 'todas')
+    if not isinstance(codigo_laudo, str):
+        codigo_laudo = 'todas'
     try:
         resultado = responder_pergunta_ambiental_ia(pergunta=pergunta, codigo_laudo=codigo_laudo)
+        registrar_log_auditoria(
+            acao='ia_pergunta',
+            categoria='operacao',
+            detalhes=f"Consultou Assistente IA (escopo={codigo_laudo}).",
+        )
         return jsonify({'sucesso': True, **resultado}), 200
     except HTTPException:
         raise
@@ -70,10 +78,17 @@ def api_ia_diagnostico():
     if not ia_rate_limiter.permitir('ia'):
         return jsonify({'erro': 'Muitas solicitações em sequência. Aguarde alguns instantes e tente novamente.'}), 429
 
-    payload = request.get_json(silent=True) or {}
+    payload = ler_json_dict(request)
     codigo_laudo = payload.get('codigo_laudo', 'todas')
+    if not isinstance(codigo_laudo, str):
+        codigo_laudo = 'todas'
     try:
         resultado = gerar_diagnostico_executivo_ia(codigo_laudo=codigo_laudo)
+        registrar_log_auditoria(
+            acao='ia_diagnostico',
+            categoria='operacao',
+            detalhes=f"Gerou diagnóstico executivo via IA (escopo={codigo_laudo}).",
+        )
         return jsonify({'sucesso': True, **resultado}), 200
     except HTTPException:
         raise

@@ -1,22 +1,9 @@
 import os
 import sqlite3
-import tempfile
 import unittest
 from unittest.mock import patch
 
-# Configura dois SQLite temporários antes de importar o app para isolar monitoramento e auth dos bancos locais
-_TEMP_DB_FD, _TEMP_DB_PATH = tempfile.mkstemp(prefix='fluens_ref_test_', suffix='.db')
-os.close(_TEMP_DB_FD)
-_TEMP_AUTH_FD, _TEMP_AUTH_PATH = tempfile.mkstemp(prefix='fluens_auth_test_', suffix='.db')
-os.close(_TEMP_AUTH_FD)
-os.environ['SQLALCHEMY_DATABASE_URI'] = f"sqlite:///{_TEMP_DB_PATH}"
-os.environ['SQLALCHEMY_AUTH_DATABASE_URI'] = f"sqlite:///{_TEMP_AUTH_PATH}"
-os.environ['SECRET_KEY'] = 'fluens-test-secret-key-2026'
-os.environ['EMAIL_PROVIDER'] = 'simulacao'
-os.environ['ADMIN_NOME'] = 'Administrador Teste'
-os.environ['ADMIN_EMAIL'] = 'admin@fluens.local'
-os.environ['ADMIN_SENHA'] = 'Admin@123'
-
+from tests._test_env import TEMP_AUTH_PATH as _TEMP_AUTH_PATH, TEMP_DB_PATH as _TEMP_DB_PATH
 from app import app, db
 from app.auth_routes import limpar_rate_limiters_auth
 from app.auth_service import admin_required, gerar_token_redefinicao, url_destino_segura
@@ -40,14 +27,6 @@ class TestAutenticacaoBackend(unittest.TestCase):
     def tearDownClass(cls):
         with app.app_context():
             db.session.remove()
-            for engine in db.engines.values():
-                engine.dispose()
-        for caminho in (_TEMP_DB_PATH, _TEMP_AUTH_PATH):
-            if os.path.exists(caminho):
-                try:
-                    os.remove(caminho)
-                except OSError:
-                    pass
 
     def setUp(self):
         app.config['RATELIMIT_ENABLED'] = False
@@ -440,7 +419,7 @@ class TestAutenticacaoBackend(unittest.TestCase):
 
         self.assertNotIn('usuarios', tabelas_ref)
         self.assertIn('pontos_coleta', tabelas_ref)
-        self.assertEqual(tabelas_auth, {'usuarios'})
+        self.assertEqual(tabelas_auth, {'usuarios', 'logs_auditoria'})
 
     def test_seed_nao_cria_admin_sem_credenciais_no_env(self):
         with patch.dict(os.environ, {'ADMIN_EMAIL': '', 'ADMIN_SENHA': ''}):

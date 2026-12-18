@@ -43,6 +43,12 @@ def ler_campo(item, nome: str, padrao=None):
     return getattr(item, nome, padrao)
 
 
+def ler_json_dict(req) -> dict:
+    """Retorna o corpo JSON apenas quando for objeto (dict), evitando 500 em payloads tipo lista ou primitivo."""
+    bruto = req.get_json(silent=True)
+    return bruto if isinstance(bruto, dict) else {}
+
+
 def sanitizar_slug_arquivo(texto: str, fallback: str = 'laudo') -> str:
     limpo = re.sub(r'[^A-Za-z0-9._-]', '_', str(texto or '')).strip('._')
     return limpo or fallback

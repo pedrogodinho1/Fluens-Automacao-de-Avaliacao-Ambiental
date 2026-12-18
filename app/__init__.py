@@ -67,6 +67,7 @@ def _configurar_pragmas_sqlite(dbapi_connection, _connection_record):
 
 # Rotas, modelos e semente do banco de referência precisam vir no final para evitar import circular
 from app import models, routes
+from app.admin_routes import admin_bp
 from app.alertas_routes import alertas_bp
 from app.auth_routes import auth_bp
 from app.auth_service import carregar_usuario_por_token_id, url_destino_segura
@@ -89,6 +90,7 @@ def _tratar_nao_autenticado():
     return redirect(url_for('auth.login', next=proximo))
 
 
+app.register_blueprint(admin_bp)
 app.register_blueprint(alertas_bp)
 app.register_blueprint(auth_bp)
 app.register_blueprint(ia_bp)

@@ -1,8 +1,9 @@
 """Carga inicial das tabelas de referência ambiental e do administrador padrão no SQLite."""
 import os
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from app import app, db
-from app.models import PontoColeta, Legislacao, LimiteLegal, Usuario, invalidar_cache_referencia
+from app.models import PontoColeta, Legislacao, LimiteLegal, Usuario, LogAuditoria, invalidar_cache_referencia
 
 
 def obter_pontos_coleta():
@@ -488,6 +489,13 @@ def garantir_banco_auth(recriar: bool = False, verboso: bool = False):
         if recriar:
             db.drop_all(bind_key='auth')
         db.create_all(bind_key='auth')
+
+        # Garante compatibilidade com bancos auth.db criados antes da coluna permissoes_json
+        engine_auth = db.engines['auth']
+        with engine_auth.begin() as conn:
+            colunas = {row[1] for row in conn.execute(text("PRAGMA table_info(usuarios)")).fetchall()}
+            if 'permissoes_json' not in colunas:
+                conn.execute(text("ALTER TABLE usuarios ADD COLUMN permissoes_json TEXT"))
 
         # Em sistemas POSIX restringe a leitura do arquivo auth.db somente ao dono do processo
         auth_uri = app.config.get('SQLALCHEMY_BINDS', {}).get('auth', '')

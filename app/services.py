@@ -17,7 +17,6 @@ from app.models import (
 from app.utils import (
     SessaoStoreLRU,
     gerar_rotulos_campanhas,
-    obter_id_sessao,
 )
 
 
@@ -239,10 +238,6 @@ def _notificar_alteracao_laudos(codigos: list[str] | None = None) -> None:
             hook(codigos)
         except Exception:
             pass
-
-
-def _obter_id_sessao(criar: bool = True) -> str | None:
-    return obter_id_sessao(criar=criar)
 
 
 def _obter_armazenamento_sessao(criar: bool = False) -> OrderedDict[str, LaudoSessao] | None:
@@ -603,30 +598,6 @@ def _calcular_eficiencias_linhas(
     return eficiencias_dicts, eficiencias_objs
 
 
-def calcular_eficiencias_campanha(
-    df_mes: pd.DataFrame,
-    codigo_laudo: str,
-    data_ref: date,
-    mapa_regras: dict = None,
-) -> tuple:
-    """
-    Calcula a eficiência ((P1 - P2) / P1) * 100 para parâmetros que tenham
-    medição tanto no bruto quanto no tratado naquele mês.
-    """
-    mapa = mapa_regras if mapa_regras is not None else LimiteLegal.montar_mapa_busca()
-    linhas_mes = [
-        (p_norm, str(pt).strip().upper(), sanitizar_float(val), str(nome), str(unid).strip())
-        for p_norm, pt, val, nome, unid in zip(
-            df_mes['parametro_normalizado'].tolist(),
-            df_mes['codigo_ponto'].tolist(),
-            df_mes['resultado_num'].tolist(),
-            df_mes['parametro'].tolist(),
-            df_mes['unidade'].tolist(),
-        )
-    ]
-    return _calcular_eficiencias_linhas(linhas_mes, codigo_laudo, data_ref, mapa)
-
-
 def classificar_impacto_rio(regra, nome_param: str, v3: float, v4: float, unidade: str, v2: float = None) -> dict:
     """
     Avalia o impacto ambiental no Rio Piracicaba comparando Montante (P3) e Jusante (P4).
@@ -750,26 +721,6 @@ def _avaliar_impacto_rio_linhas(linhas_mes: list[tuple], mapa_regras: dict) -> l
         impactos.append(classificar_impacto_rio(regra, nome_param, v3, v4, unidade, v2=v2))
 
     return impactos
-
-
-def avaliar_impacto_corpo_receptor(df_mes: pd.DataFrame, mapa_regras: dict = None) -> list:
-    """
-    Compara as concentrações entre Montante (P3) e Jusante (P4) no rio.
-    Se P4 ultrapassar os limites do CONAMA 357 (Classe 2) ou subir de forma
-    expressiva após o efluente tratado, gera um aviso de investigação.
-    """
-    mapa = mapa_regras if mapa_regras is not None else LimiteLegal.montar_mapa_busca()
-    linhas_mes = [
-        (p_norm, str(pt).strip().upper(), sanitizar_float(val), str(nome), str(unid).strip())
-        for p_norm, pt, val, nome, unid in zip(
-            df_mes['parametro_normalizado'].tolist(),
-            df_mes['codigo_ponto'].tolist(),
-            df_mes['resultado_num'].tolist(),
-            df_mes['parametro'].tolist(),
-            df_mes['unidade'].tolist(),
-        )
-    ]
-    return _avaliar_impacto_rio_linhas(linhas_mes, mapa)
 
 
 def _garantir_codigo_unico(codigo_candidato: str, sufixo: str, existentes: dict) -> str:

@@ -778,7 +778,3 @@ def gerar_parecer_ia(codigo_laudo: str) -> dict:
     }
     salvar_parecer_ia_cache(codigo_laudo, dados_ia)
     return dados_ia
-
-
-# Alias de compatibilidade para chamadas existentes
-gerar_parecer_ia_gemini = gerar_parecer_ia

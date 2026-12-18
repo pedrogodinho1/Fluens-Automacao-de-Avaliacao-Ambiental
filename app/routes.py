@@ -4,11 +4,12 @@ import os
 import re
 import secrets
 import zipfile
-from flask import render_template, request, redirect, url_for, flash, send_file, jsonify, session, make_response
+from flask import abort, render_template, request, redirect, url_for, flash, send_file, jsonify, session, make_response
 from flask_login import current_user
 from werkzeug.exceptions import HTTPException
 from app import app
-from app.auth_service import url_destino_segura
+from app.admin_service import registrar_log_auditoria
+from app.auth_service import primeira_rota_permitida, url_destino_segura
 from app.services import (
     listar_laudos_sessao,
     importar_relatorio_excel,
@@ -133,6 +134,8 @@ def _redirecionar_origem(origem: str):
         return redirect(url_for('auth.cadastro'))
     if origem == 'esqueci_senha':
         return redirect(url_for('auth.esqueci_senha'))
+    if origem == 'admin_usuarios':
+        return redirect(url_for('admin.usuarios'))
     return redirect(url_for('index'))
 
 
@@ -154,18 +157,68 @@ _ENDPOINTS_PUBLICOS = frozenset({
 })
 
 
+# Mapa de permissões por endpoint interno: qualquer permissão da tupla libera o acesso
+_PERMISSOES_POR_ENDPOINT = {
+    'index': ('excel',),
+    'importar': ('excel',),
+    'importar_pdf': ('pdf',),
+    'dashboard': ('dashboard',),
+    'api_dashboard': ('dashboard',),
+    'ver_relatorio': ('excel', 'pdf', 'dashboard'),
+    'baixar_relatorio_pdf': ('excel', 'pdf', 'dashboard'),
+    'excluir_laudo_rota': ('excel', 'pdf', 'dashboard'),
+    'limpar_laudos_rota': ('excel', 'pdf', 'dashboard'),
+    'parecer.baixar_parecer_txt': ('excel', 'pdf', 'dashboard'),
+    'parecer.api_obter_parecer': ('excel', 'pdf', 'dashboard'),
+    'parecer.gerar_parecer_ia_rota': ('ia',),
+    'tendencias.tendencias': ('tendencias',),
+    'tendencias.api_tendencias': ('tendencias',),
+    'ia.assistente_ia': ('ia',),
+    'ia.api_ia_status': ('ia',),
+    'ia.api_ia_perguntar': ('ia',),
+    'ia.api_ia_diagnostico': ('ia',),
+    'ia.api_ia_limpar': ('ia',),
+    'alertas.enviar_alerta_form': ('alertas',),
+    'alertas.enviar_alerta_laudo_rota': ('alertas',),
+    'alertas.previsualizar_alerta_email': ('alertas',),
+    'alertas.api_enviar_alerta': ('alertas',),
+}
+
+
 @app.before_request
 def exigir_autenticacao_global():
-    """Bloqueia acesso anônimo às rotas internas usando allowlist explícita de endpoints públicos."""
+    """
+    Bloqueia acesso anônimo às rotas internas usando allowlist explícita de endpoints públicos
+    e aplica o controle de permissões por página para usuários comuns.
+    """
     endpoint = request.endpoint
     if endpoint is None or endpoint in _ENDPOINTS_PUBLICOS:
         return None
-    if current_user.is_authenticated:
+    if not current_user.is_authenticated:
+        if request.path.startswith('/api/') or request.is_json:
+            return jsonify({'erro': 'Autenticação necessária para acessar este recurso.'}), 401
+        proximo = url_destino_segura(request.full_path.rstrip('?'), padrao='/')
+        return redirect(url_for('auth.login', next=proximo))
+
+    if endpoint.startswith('admin.'):
+        if not getattr(current_user, 'eh_admin', False):
+            registrar_log_auditoria(
+                acao='acesso_negado',
+                categoria='seguranca',
+                detalhes=f"Tentou acessar rota administrativa ({endpoint}) sem permissão.",
+            )
+            abort(403)
         return None
-    if request.path.startswith('/api/') or request.is_json:
-        return jsonify({'erro': 'Autenticação necessária para acessar este recurso.'}), 401
-    proximo = url_destino_segura(request.full_path.rstrip('?'), padrao='/')
-    return redirect(url_for('auth.login', next=proximo))
+
+    permissoes_aceitas = _PERMISSOES_POR_ENDPOINT.get(endpoint)
+    if permissoes_aceitas and not any(current_user.tem_permissao(p) for p in permissoes_aceitas):
+        registrar_log_auditoria(
+            acao='acesso_negado',
+            categoria='seguranca',
+            detalhes=f"Acesso bloqueado ao módulo '{'/'.join(permissoes_aceitas)}' ({endpoint}).",
+        )
+        abort(403)
+    return None
 
 
 @app.before_request
@@ -188,6 +241,8 @@ def validar_csrf():
         }
         if request.path.startswith('/redefinir-senha/'):
             origem = 'esqueci_senha'
+        elif request.path.startswith('/admin/'):
+            origem = 'admin_usuarios'
         else:
             origem = mapa_rotas.get(request.path) or request.form.get('origem', 'index')
         return _redirecionar_origem(origem)
@@ -273,6 +328,11 @@ def importar():
     nome_seguro = _sanitizar_nome_arquivo(arquivo.filename, fallback='planilha.xlsx')
     try:
         resultado = importar_relatorio_excel(arquivo, nome_arquivo=nome_seguro)
+        registrar_log_auditoria(
+            acao='importar_excel',
+            categoria='operacao',
+            detalhes=f"Importou planilha '{nome_seguro}' ({len(resultado.get('campanhas_processadas', []))} campanha(s)).",
+        )
         disparar_alertas_automaticos_importacao(resultado)
         return render_template('relatorio.html', resultado=resultado)
     except ValueError as e:
@@ -311,6 +371,11 @@ def importar_pdf():
     nome_seguro = _sanitizar_nome_arquivo(arquivo.filename, fallback='laudo.pdf')
     try:
         resultado = importar_relatorio_pdf(arquivo, nome_arquivo=nome_seguro)
+        registrar_log_auditoria(
+            acao='importar_pdf',
+            categoria='operacao',
+            detalhes=f"Importou laudo PDF '{nome_seguro}'.",
+        )
         disparar_alertas_automaticos_importacao(resultado)
         return render_template('relatorio.html', resultado=resultado)
     except ValueError as e:
@@ -348,6 +413,11 @@ def baixar_relatorio_pdf(codigo_laudo):
         data_str = contexto['laudo'].data_coleta.strftime('%Y%m%d')
         codigo_seguro = sanitizar_slug_arquivo(codigo_laudo, fallback='laudo')
         nome_arquivo = f"relatorio_efluentes_{codigo_seguro}_{data_str}.pdf"
+        registrar_log_auditoria(
+            acao='baixar_pdf',
+            categoria='operacao',
+            detalhes=f"Baixou PDF do laudo '{codigo_laudo}'.",
+        )
 
         return send_file(
             pdf_buffer,
@@ -375,6 +445,11 @@ def excluir_laudo_rota(codigo_laudo):
     try:
         removido = excluir_laudo(codigo_laudo)
         if removido:
+            registrar_log_auditoria(
+                acao='excluir_laudo',
+                categoria='operacao',
+                detalhes=f"Excluiu o laudo '{codigo_laudo}' da sessão.",
+            )
             flash(f"Laudo '{codigo_laudo}' excluído com sucesso.", "success")
         else:
             flash(f"Laudo '{codigo_laudo}' não encontrado.", "error")
@@ -391,6 +466,11 @@ def limpar_laudos_rota():
     try:
         total = limpar_todos_laudos()
         if total > 0:
+            registrar_log_auditoria(
+                acao='limpar_laudos',
+                categoria='operacao',
+                detalhes=f"Limpou {total} campanha(s) da sessão.",
+            )
             flash(f"Histórico limpo: {total} campanha(s) removida(s). Pronto para novas importações.", "success")
         else:
             flash("Não há campanhas carregadas na sessão para remover.", "success")
@@ -409,7 +489,9 @@ def arquivo_muito_grande(_error):
     flash(mensagem, "error")
     if request.path == '/importar-pdf':
         return redirect(url_for('importar_pdf'))
-    return redirect(url_for('index'))
+    if getattr(current_user, 'is_authenticated', False):
+        return redirect(primeira_rota_permitida(current_user))
+    return redirect(url_for('auth.login'))
 
 
 _MENSAGENS_API_HTTP = {
@@ -424,6 +506,50 @@ _MENSAGENS_API_HTTP = {
 }
 
 
+def _contexto_pagina_erro(codigo: int) -> dict:
+    """Define botões seguros na página de erro conforme autenticação, origem (login/cadastro) e permissões."""
+    caminho = request.path or ''
+    origem_cadastro = caminho.startswith('/cadastro')
+    origem_auth = origem_cadastro or caminho.startswith(('/login', '/esqueci-senha', '/redefinir-senha'))
+
+    try:
+        autenticado = bool(getattr(current_user, 'is_authenticated', False))
+    except Exception:
+        autenticado = False
+
+    if not autenticado or origem_auth:
+        if origem_cadastro:
+            return {
+                'codigo': codigo,
+                'acao_primaria': {'rotulo': 'Voltar ao Cadastro', 'url': url_for('auth.cadastro')},
+                'acao_secundaria': {'rotulo': 'Ir para Login', 'url': url_for('auth.login')},
+            }
+        return {
+            'codigo': codigo,
+            'acao_primaria': {'rotulo': 'Voltar ao Login', 'url': url_for('auth.login')},
+            'acao_secundaria': {'rotulo': 'Criar Conta', 'url': url_for('auth.cadastro')},
+        }
+
+    try:
+        destino_inicio = primeira_rota_permitida(current_user)
+        pode_dashboard = bool(current_user.tem_permissao('dashboard'))
+    except Exception:
+        destino_inicio = url_for('auth.login')
+        pode_dashboard = False
+
+    url_dash = url_for('dashboard')
+    if pode_dashboard and destino_inicio != url_dash:
+        acao_secundaria = {'rotulo': 'Abrir Dashboard', 'url': url_dash}
+    else:
+        acao_secundaria = {'rotulo': 'Ir para Login', 'url': url_for('auth.login')}
+
+    return {
+        'codigo': codigo,
+        'acao_primaria': {'rotulo': 'Voltar ao Início', 'url': destino_inicio},
+        'acao_secundaria': acao_secundaria,
+    }
+
+
 @app.errorhandler(HTTPException)
 def erro_http_generico(error: HTTPException):
     """Exibe erro.html com o código HTTP correspondente (ou JSON na API) para qualquer HTTPException."""
@@ -434,7 +560,7 @@ def erro_http_generico(error: HTTPException):
         mensagem = _MENSAGENS_API_HTTP.get(codigo, f"Erro HTTP {codigo} ao processar a solicitação.")
         resp = make_response(jsonify({'erro': mensagem}), codigo)
     else:
-        resp = make_response(render_template('erro.html', codigo=codigo), codigo)
+        resp = make_response(render_template('erro.html', **_contexto_pagina_erro(codigo)), codigo)
     if codigo == 405 and getattr(error, 'valid_methods', None):
         resp.headers['Allow'] = ', '.join(sorted(error.valid_methods))
     return resp
@@ -445,4 +571,4 @@ def erro_interno_servidor(error):
     app.logger.exception("Erro interno não tratado: %s", error)
     if request.path.startswith('/api/'):
         return jsonify({'erro': _MENSAGENS_API_HTTP[500]}), 500
-    return render_template('erro.html', codigo=500), 500
+    return render_template('erro.html', **_contexto_pagina_erro(500)), 500

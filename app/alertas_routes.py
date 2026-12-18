@@ -1,12 +1,13 @@
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
 from werkzeug.exceptions import HTTPException
+from app.admin_service import registrar_log_auditoria
 from app.email_alerts import (
     enviar_alerta_laudo,
     montar_resumo_alerta_contexto,
     obter_status_configuracao_email,
 )
 from app.services import obter_contexto_relatorio
-from app.utils import RateLimiterSessao
+from app.utils import RateLimiterSessao, ler_json_dict
 
 
 alertas_bp = Blueprint('alertas', __name__)
@@ -38,6 +39,11 @@ def _processar_envio_formulario(codigo_laudo: str):
             destinatarios_raw=destinatarios_raw or None,
             anexar_pdf=anexar_pdf,
             apenas_se_houver_alerta=False,
+        )
+        registrar_log_auditoria(
+            acao='enviar_alerta_email',
+            categoria='operacao',
+            detalhes=f"Disparou alerta do laudo '{codigo_limpo}' ({resultado['modo']}).",
         )
         flash(resultado['mensagem'], "success")
     except HTTPException:
@@ -78,7 +84,7 @@ def api_enviar_alerta():
     if not email_rate_limiter.permitir('email'):
         return jsonify({'erro': 'Muitos disparos de e-mail em sequência. Aguarde alguns instantes e tente novamente.'}), 429
 
-    payload = request.get_json(silent=True) or {}
+    payload = ler_json_dict(request)
     codigo_laudo = str(payload.get('codigo_laudo') or '').strip()
     if not codigo_laudo:
         return jsonify({'erro': "Informe o campo 'codigo_laudo'."}), 400
@@ -93,6 +99,11 @@ def api_enviar_alerta():
             destinatarios_raw=destinatarios,
             anexar_pdf=anexar_pdf,
             apenas_se_houver_alerta=apenas_se_houver_alerta,
+        )
+        registrar_log_auditoria(
+            acao='enviar_alerta_email',
+            categoria='operacao',
+            detalhes=f"Disparou alerta via API do laudo '{codigo_laudo}' ({resultado['modo']}).",
         )
         return jsonify({
             'sucesso': resultado['sucesso'],

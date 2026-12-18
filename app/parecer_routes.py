@@ -2,6 +2,7 @@ import io
 import re
 from flask import Blueprint, current_app, flash, jsonify, redirect, send_file, url_for
 from werkzeug.exceptions import HTTPException
+from app.admin_service import registrar_log_auditoria
 from app.ia_routes import ia_rate_limiter
 from app.parecer_service import (
     gerar_parecer_ia,
@@ -76,6 +77,11 @@ def gerar_parecer_ia_rota(codigo_laudo):
 
     try:
         dados_ia = gerar_parecer_ia(codigo_laudo)
+        registrar_log_auditoria(
+            acao='parecer_ia',
+            categoria='operacao',
+            detalhes=f"Gerou narrativa complementar via IA para o laudo '{codigo_laudo}'.",
+        )
         flash(
             f"Análise narrativa complementar gerada com sucesso via IA ({dados_ia['modelo']}).",
             "success",

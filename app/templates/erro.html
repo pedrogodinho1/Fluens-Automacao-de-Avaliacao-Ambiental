@@ -26,18 +26,25 @@
             </h1>
 
             <p class="text-base sm:text-lg text-neutral-300 mt-2.5 leading-relaxed">
-                Nós derramamos algo... Por favor tente novamente.
+                {% if codigo == 403 %}
+                    Você não tem permissão para acessar esta página.
+                {% else %}
+                    Nós derramamos algo... Por favor tente novamente.
+                {% endif %}
             </p>
 
             <div class="flex flex-wrap items-center justify-center gap-3 mt-8">
-                <a href="{{ url_for('index') }}"
+                {% set primaria = acao_primaria or {'rotulo': 'Voltar ao Login', 'url': url_for('auth.login')} %}
+                <a href="{{ primaria.url }}"
                    class="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-[#0284C7] hover:bg-[#0369A1] text-white text-sm font-semibold transition-colors shadow-sm">
-                    Voltar ao Início
+                    {{ primaria.rotulo }}
                 </a>
-                <a href="{{ url_for('dashboard') }}"
+                {% if acao_secundaria %}
+                <a href="{{ acao_secundaria.url }}"
                    class="inline-flex items-center justify-center px-5 py-2.5 rounded-lg bg-white/5 hover:bg-white/10 text-neutral-200 border border-white/15 text-sm font-medium transition-colors">
-                    Abrir Dashboard
+                    {{ acao_secundaria.rotulo }}
                 </a>
+                {% endif %}
             </div>
         </div>
     </main>

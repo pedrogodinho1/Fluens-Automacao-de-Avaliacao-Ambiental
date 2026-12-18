@@ -430,7 +430,7 @@ def montar_contexto_ambiental_sessao(codigo_laudo: str | None = None) -> str:
     Compacta os dados reais das campanhas carregadas na sessão (KPIs, medições P2,
     eficiências e impactos no Rio Piracicaba) em um resumo objetivo para a IA.
     """
-    campanha_alvo = (codigo_laudo or '').strip()
+    campanha_alvo = codigo_laudo.strip() if isinstance(codigo_laudo, str) else ''
     if campanha_alvo and campanha_alvo != 'todas':
         ctx = obter_contexto_relatorio(campanha_alvo)
         laudo = ctx['laudo']
@@ -526,7 +526,9 @@ _SYSTEM_PROMPT_ASSISTENTE = (
 
 def responder_pergunta_ambiental_ia(pergunta: str, codigo_laudo: str | None = None) -> dict:
     """Envia a pergunta do usuário com os dados da sessão delimitados para o provedor de IA."""
-    pergunta_limpa = str(pergunta or '').strip()
+    if not isinstance(pergunta, str):
+        raise ValueError("A pergunta enviada deve ser um texto válido.")
+    pergunta_limpa = pergunta.strip()
     if not pergunta_limpa:
         raise ValueError("Digite uma pergunta antes de enviar para o Assistente IA.")
     if len(pergunta_limpa) > _MAX_PERGUNTA_CHARS:
@@ -543,7 +545,7 @@ def responder_pergunta_ambiental_ia(pergunta: str, codigo_laudo: str | None = No
     mensagens.append({'role': 'user', 'content': conteudo_usuario})
 
     resp = consultar_llm(_SYSTEM_PROMPT_ASSISTENTE, mensagens, max_tokens=900)
-    escopo_label = (codigo_laudo or 'todas').strip() or 'todas'
+    escopo_label = (codigo_laudo.strip() if isinstance(codigo_laudo, str) else '') or 'todas'
     _registrar_turno_chat(pergunta_limpa, resp['texto'], resp['modelo'], escopo_label)
 
     return {

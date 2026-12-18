@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
+import json
 import math
 import re
 import threading
@@ -41,10 +42,6 @@ def sanitizar_float(valor) -> float | None:
         return num if math.isfinite(num) else None
     except (TypeError, ValueError):
         return None
-
-
-def _numero_valido(valor) -> bool:
-    return sanitizar_float(valor) is not None
 
 
 @lru_cache(maxsize=4096)
@@ -578,6 +575,17 @@ def _agora_utc_naive() -> datetime:
 
 PAPEIS_USUARIO = ('usuario', 'admin')
 
+PERMISSOES_DISPONIVEIS = (
+    ('excel', 'Relatório de Excel', 'Importação de planilhas .xlsx e emissão de pareceres.'),
+    ('pdf', 'Leitor de PDF', 'Extração automática de laudos laboratoriais em PDF.'),
+    ('dashboard', 'Dashboard Ambiental', 'KPIs consolidados, filtros dinâmicos e gráficos.'),
+    ('tendencias', 'Tendências', 'Regressão histórica, previsões e radar de risco.'),
+    ('ia', 'Assistente IA', 'Chat técnico com IA, diagnóstico e narrativa complementar.'),
+    ('alertas', 'Alertas por E-mail', 'Pré-visualização e disparo de alertas ambientais.'),
+)
+CHAVES_PERMISSOES = tuple(item[0] for item in PERMISSOES_DISPONIVEIS)
+PERMISSOES_PADRAO = {chave: True for chave in CHAVES_PERMISSOES}
+
 
 class Usuario(UserMixin, db.Model):
     """
@@ -598,6 +606,7 @@ class Usuario(UserMixin, db.Model):
     papel = db.Column(db.String(20), nullable=False, default='usuario', index=True)
     ativo = db.Column(db.Boolean, nullable=False, default=True, index=True)
     token_versao = db.Column(db.Integer, nullable=False, default=1)
+    permissoes_json = db.Column(db.Text, nullable=True)
     criado_em = db.Column(db.DateTime, nullable=False, default=_agora_utc_naive)
     atualizado_em = db.Column(db.DateTime, nullable=False, default=_agora_utc_naive, onupdate=_agora_utc_naive)
     ultimo_login_em = db.Column(db.DateTime, nullable=True)
@@ -623,7 +632,29 @@ class Usuario(UserMixin, db.Model):
             return False
         return check_password_hash(self.senha_hash, senha)
 
+    def obter_permissoes(self) -> dict[str, bool]:
+        """Retorna o mapa normalizado de permissões por página (admins sempre possuem acesso total)."""
+        if self.eh_admin or not self.permissoes_json:
+            return dict(PERMISSOES_PADRAO)
+        try:
+            bruto = json.loads(self.permissoes_json)
+        except (TypeError, ValueError):
+            return dict(PERMISSOES_PADRAO)
+        if not isinstance(bruto, dict):
+            return dict(PERMISSOES_PADRAO)
+        return {chave: bool(bruto.get(chave, True)) for chave in CHAVES_PERMISSOES}
+
+    def definir_permissoes(self, permissoes: dict[str, bool]) -> None:
+        normalizado = {chave: bool(permissoes.get(chave, False)) for chave in CHAVES_PERMISSOES}
+        self.permissoes_json = json.dumps(normalizado, sort_keys=True)
+
+    def tem_permissao(self, chave: str) -> bool:
+        if self.eh_admin:
+            return True
+        return self.obter_permissoes().get(chave, False)
+
     def para_dict(self) -> dict:
+        permissoes = self.obter_permissoes()
         return {
             'id': self.id,
             'nome': self.nome,
@@ -631,6 +662,8 @@ class Usuario(UserMixin, db.Model):
             'papel': self.papel,
             'eh_admin': self.eh_admin,
             'ativo': bool(self.ativo),
+            'permissoes': permissoes,
+            'total_permissoes_ativas': sum(1 for ativo in permissoes.values() if ativo),
             'criado_em': self.criado_em.isoformat() if self.criado_em else None,
             'atualizado_em': self.atualizado_em.isoformat() if self.atualizado_em else None,
             'ultimo_login_em': self.ultimo_login_em.isoformat() if self.ultimo_login_em else None,
@@ -638,3 +671,52 @@ class Usuario(UserMixin, db.Model):
 
     def __repr__(self):
         return f"<Usuario {self.email} ({self.papel})>"
+
+
+class LogAuditoria(db.Model):
+    """
+    Registro de auditoria no banco auth.db para rastrear logins, operações ambientais
+    e ações administrativas. Guarda snapshot de e-mail e nome para preservar o histórico
+    mesmo que a conta seja editada ou removida.
+    """
+    __bind_key__ = 'auth'
+    __tablename__ = 'logs_auditoria'
+    __table_args__ = (
+        db.CheckConstraint(
+            "categoria IN ('auth', 'operacao', 'admin', 'seguranca')",
+            name='ck_logs_auditoria_categoria',
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    criado_em = db.Column(db.DateTime, nullable=False, default=_agora_utc_naive, index=True)
+    usuario_id = db.Column(
+        db.Integer,
+        db.ForeignKey('usuarios.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
+    )
+    usuario_email = db.Column(db.String(254), nullable=False, default='sistema', index=True)
+    usuario_nome = db.Column(db.String(120), nullable=False, default='Sistema')
+    categoria = db.Column(db.String(30), nullable=False, default='operacao', index=True)
+    acao = db.Column(db.String(60), nullable=False, index=True)
+    detalhes = db.Column(db.String(400), nullable=False, default='')
+    ip = db.Column(db.String(64), nullable=False, default='')
+    rota = db.Column(db.String(160), nullable=False, default='')
+
+    def para_dict(self) -> dict:
+        return {
+            'id': self.id,
+            'criado_em': self.criado_em.isoformat() if self.criado_em else None,
+            'usuario_id': self.usuario_id,
+            'usuario_email': self.usuario_email,
+            'usuario_nome': self.usuario_nome,
+            'categoria': self.categoria,
+            'acao': self.acao,
+            'detalhes': self.detalhes,
+            'ip': self.ip,
+            'rota': self.rota,
+        }
+
+    def __repr__(self):
+        return f"<LogAuditoria {self.acao} ({self.usuario_email})>"

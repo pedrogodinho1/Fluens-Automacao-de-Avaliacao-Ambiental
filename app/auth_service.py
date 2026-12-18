@@ -197,11 +197,13 @@ def _limpar_dados_memoria_sessao() -> None:
 
 def iniciar_sessao_usuario(usuario: Usuario, lembrar: bool = False) -> None:
     """Inicia a sessão no Flask-Login, limpa resíduos da sessão anterior e rotaciona sid e CSRF."""
-    if current_user.is_authenticated and getattr(current_user, 'id', None) != usuario.id:
+    # Desembrulha LocalProxy (current_user) para evitar autorreferência em g._login_user
+    alvo = usuario._get_current_object() if hasattr(usuario, '_get_current_object') else usuario
+    if current_user.is_authenticated and getattr(current_user, 'id', None) != alvo.id:
         _limpar_dados_memoria_sessao()
     session.pop('sid', None)
     session.pop('csrf_token', None)
-    login_user(usuario, remember=bool(lembrar))
+    login_user(alvo, remember=bool(lembrar))
     session.permanent = True
 
 
@@ -324,7 +326,9 @@ def alterar_senha_usuario(
     confirmar_senha: str | None = None,
 ) -> Usuario:
     """Altera a senha do usuário autenticado e rotaciona token_versao para encerrar outras sessões."""
-    if not usuario.verificar_senha(str(senha_atual or '')):
+    if not isinstance(senha_atual, str) or not senha_atual or len(senha_atual) > 128:
+        raise ErroAutenticacao("A senha atual informada está incorreta.", status_code=400)
+    if not usuario.verificar_senha(senha_atual):
         raise ErroAutenticacao("A senha atual informada está incorreta.", status_code=400)
     if senha_atual == nova_senha:
         raise ErroAutenticacao("A nova senha deve ser diferente da senha atual.", status_code=400)
@@ -340,6 +344,48 @@ def alterar_senha_usuario(
         raise
 
 
+def primeira_rota_permitida(usuario: Usuario) -> str:
+    """Retorna o primeiro caminho interno ao qual o usuário possui permissão para evitar 403 pós-login."""
+    ordem_paginas = (
+        ('excel', '/'),
+        ('pdf', '/importar-pdf'),
+        ('dashboard', '/dashboard'),
+        ('tendencias', '/tendencias'),
+        ('ia', '/assistente-ia'),
+    )
+    for permissao, caminho in ordem_paginas:
+        if usuario.tem_permissao(permissao):
+            return caminho
+    return '/'
+
+
+def destino_permitido_para_usuario(usuario: Usuario, destino: str | None) -> str:
+    """Garante que o redirecionamento pós-login aponte para uma rota que o usuário realmente pode acessar."""
+    caminho_seguro = url_destino_segura(destino, padrao='/')
+    path = urlparse(caminho_seguro).path or '/'
+
+    if path.startswith('/admin'):
+        return caminho_seguro if usuario.eh_admin else primeira_rota_permitida(usuario)
+
+    regras_prefixo = (
+        ('/importar-pdf', ('pdf',)),
+        ('/dashboard', ('dashboard',)),
+        ('/tendencias', ('tendencias',)),
+        ('/assistente-ia', ('ia',)),
+        ('/relatorio', ('excel', 'pdf', 'dashboard')),
+    )
+    if path == '/':
+        return '/' if usuario.tem_permissao('excel') else primeira_rota_permitida(usuario)
+
+    for prefixo, permissoes in regras_prefixo:
+        if path == prefixo or path.startswith(prefixo + '/'):
+            if any(usuario.tem_permissao(p) for p in permissoes):
+                return caminho_seguro
+            return primeira_rota_permitida(usuario)
+
+    return caminho_seguro
+
+
 def admin_required(func):
     """Decorator para proteger rotas administrativas (exige usuário autenticado com papel='admin')."""
     @wraps(func)
@@ -347,7 +393,8 @@ def admin_required(func):
         if not current_user.is_authenticated:
             if request.path.startswith('/api/'):
                 return jsonify({'erro': 'Autenticação necessária para acessar este recurso.'}), 401
-            return redirect(url_for('auth.login', next=request.full_path.rstrip('?')))
+            proximo = url_destino_segura(request.full_path.rstrip('?'), padrao='/')
+            return redirect(url_for('auth.login', next=proximo))
         if not getattr(current_user, 'eh_admin', False):
             abort(403)
         return func(*args, **kwargs)

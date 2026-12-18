@@ -1,20 +1,23 @@
 from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from jinja2 import TemplateNotFound
+from app.admin_service import registrar_log_auditoria
 from app.auth_service import (
     ErroAutenticacao,
     alterar_senha_usuario,
     autenticar_usuario,
+    destino_permitido_para_usuario,
     encerrar_sessao_usuario,
     iniciar_sessao_usuario,
     obter_ip_cliente,
+    primeira_rota_permitida,
     redefinir_senha_por_token,
     registrar_usuario,
     solicitar_redefinicao_senha,
     url_destino_segura,
     validar_token_redefinicao,
 )
-from app.utils import RateLimiterChave
+from app.utils import RateLimiterChave, ler_json_dict
 
 
 auth_bp = Blueprint('auth', __name__)
@@ -37,7 +40,7 @@ def limpar_rate_limiters_auth() -> None:
 
 def _ler_dados() -> dict:
     if request.is_json:
-        return request.get_json(silent=True) or {}
+        return ler_json_dict(request)
     return request.form
 
 
@@ -84,11 +87,25 @@ def _executar_login(dados: dict) -> tuple[dict, int]:
         usuario = autenticar_usuario(email=email_raw, senha=senha_raw)
     except ErroAutenticacao as exc:
         _login_falhas_limiter.registrar(chave_falha)
+        registrar_log_auditoria(
+            acao='login_falha',
+            categoria='seguranca',
+            detalhes=f"Falha de login ({exc.status_code}): {exc.mensagem}",
+            email_fallback=email_chave or 'desconhecido',
+            nome_fallback=email_chave or 'Anônimo',
+        )
         return {'sucesso': False, 'erro': exc.mensagem}, exc.status_code
 
     from app.routes import gerar_csrf_token
     _login_falhas_limiter.resetar(chave_falha)
     iniciar_sessao_usuario(usuario, lembrar=lembrar)
+    destino = destino_permitido_para_usuario(usuario, destino)
+    registrar_log_auditoria(
+        acao='login_sucesso',
+        categoria='auth',
+        detalhes=f"Login realizado (lembrar={'sim' if lembrar else 'não'}).",
+        usuario=usuario,
+    )
     return {
         'sucesso': True,
         'usuario': usuario.para_dict(),
@@ -124,11 +141,17 @@ def _executar_cadastro(dados: dict) -> tuple[dict, int]:
 
     from app.routes import gerar_csrf_token
     iniciar_sessao_usuario(usuario, lembrar=False)
+    registrar_log_auditoria(
+        acao='cadastro',
+        categoria='auth',
+        detalhes=f"Nova conta criada por autocadastro ({usuario.email}).",
+        usuario=usuario,
+    )
     return {
         'sucesso': True,
         'usuario': usuario.para_dict(),
         'csrf_token': gerar_csrf_token(),
-        'redirect_url': '/',
+        'redirect_url': primeira_rota_permitida(usuario),
     }, 201
 
 
@@ -150,6 +173,12 @@ def _executar_esqueci_senha(dados: dict) -> tuple[dict, int]:
     except ErroAutenticacao as exc:
         return {'sucesso': False, 'erro': exc.mensagem}, exc.status_code
 
+    registrar_log_auditoria(
+        acao='esqueci_senha',
+        categoria='auth',
+        detalhes="Solicitação de recuperação de senha registrada.",
+        email_fallback=email_raw or 'anonimo',
+    )
     return {'sucesso': True, 'mensagem': resultado['mensagem']}, 200
 
 
@@ -164,7 +193,7 @@ def _executar_redefinicao(token: str, dados: dict) -> tuple[dict, int]:
     nova_senha = dados.get('nova_senha', '')
     confirmar_senha = dados.get('confirmar_senha')
     try:
-        redefinir_senha_por_token(
+        usuario = redefinir_senha_por_token(
             token=token,
             nova_senha=nova_senha,
             confirmar_senha=confirmar_senha,
@@ -172,6 +201,12 @@ def _executar_redefinicao(token: str, dados: dict) -> tuple[dict, int]:
     except ErroAutenticacao as exc:
         return {'sucesso': False, 'erro': exc.mensagem}, exc.status_code
 
+    registrar_log_auditoria(
+        acao='redefinir_senha',
+        categoria='auth',
+        detalhes="Senha redefinida por link de recuperação.",
+        usuario=usuario,
+    )
     return {
         'sucesso': True,
         'mensagem': 'Senha redefinida com sucesso. Faça login com a nova senha.',
@@ -183,7 +218,7 @@ def _executar_redefinicao(token: str, dados: dict) -> tuple[dict, int]:
 def login():
     if request.method == 'GET':
         if current_user.is_authenticated and not _quer_json():
-            return redirect(url_destino_segura(request.args.get('next'), padrao='/'))
+            return redirect(destino_permitido_para_usuario(current_user, request.args.get('next')))
         return _renderizar_tela_ou_json(
             'login.html',
             {
@@ -209,7 +244,7 @@ def login():
 def cadastro():
     if request.method == 'GET':
         if current_user.is_authenticated and not _quer_json():
-            return redirect(url_for('index'))
+            return redirect(primeira_rota_permitida(current_user))
         return _renderizar_tela_ou_json(
             'cadastro.html',
             {'tela': 'cadastro', 'autenticado': current_user.is_authenticated},
@@ -227,6 +262,8 @@ def cadastro():
 
 @auth_bp.route('/logout', methods=['POST'])
 def logout():
+    if current_user.is_authenticated:
+        registrar_log_auditoria(acao='logout', categoria='auth', detalhes="Encerrou a sessão.")
     encerrar_sessao_usuario()
     if _quer_json():
         return jsonify({'sucesso': True, 'mensagem': 'Sessão encerrada com sucesso.'}), 200
@@ -301,6 +338,8 @@ def api_cadastro():
 
 @auth_bp.route('/api/auth/logout', methods=['POST'])
 def api_logout():
+    if current_user.is_authenticated:
+        registrar_log_auditoria(acao='logout', categoria='auth', detalhes="Encerrou a sessão via API.")
     encerrar_sessao_usuario()
     return jsonify({'sucesso': True, 'mensagem': 'Sessão encerrada com sucesso.'}), 200
 
@@ -324,7 +363,7 @@ def api_alterar_senha():
     dados = _ler_dados()
     try:
         usuario = alterar_senha_usuario(
-            usuario=current_user,
+            usuario=current_user._get_current_object(),
             senha_atual=dados.get('senha_atual', ''),
             nova_senha=dados.get('nova_senha', ''),
             confirmar_senha=dados.get('confirmar_senha'),
@@ -335,6 +374,12 @@ def api_alterar_senha():
     # Atualiza a sessão atual com o novo token_versao enquanto sessões antigas permanecem invalidadas
     from app.routes import gerar_csrf_token
     iniciar_sessao_usuario(usuario, lembrar=False)
+    registrar_log_auditoria(
+        acao='alterar_senha',
+        categoria='auth',
+        detalhes="Alterou a própria senha estando autenticado.",
+        usuario=usuario,
+    )
     return jsonify({
         'sucesso': True,
         'mensagem': 'Senha alterada com sucesso.',

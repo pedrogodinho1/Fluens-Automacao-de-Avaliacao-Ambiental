@@ -1,3 +1,4 @@
+import atexit
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -38,7 +39,8 @@ _SSL_CONTEXT = ssl.create_default_context()
 _CACHE_STATUS_EMAIL: tuple | None = None
 
 # Pool limitado evita abertura descontrolada de threads em múltiplas importações simultâneas
-_EMAIL_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix='ete-alerta-email')
+_EMAIL_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix='fluens-alerta-email')
+atexit.register(_EMAIL_EXECUTOR.shutdown, wait=False)
 
 
 def _limpar_cabecalho(texto: str, max_len: int = 240) -> str:
