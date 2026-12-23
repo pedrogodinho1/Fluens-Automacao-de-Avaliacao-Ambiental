@@ -1,4 +1,5 @@
 """Carga inicial das tabelas de referência ambiental e do administrador padrão no SQLite."""
+from datetime import datetime, timedelta, timezone
 import os
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
@@ -506,6 +507,14 @@ def garantir_banco_auth(recriar: bool = False, verboso: bool = False):
                     os.chmod(caminho_auth, 0o600)
                 except OSError:
                     pass
+
+        # Remove logs expirados (mais de 7 dias) já na inicialização do banco
+        limite_logs = (datetime.now(timezone.utc) - timedelta(days=7)).replace(tzinfo=None)
+        try:
+            LogAuditoria.query.filter(LogAuditoria.criado_em < limite_logs).delete(synchronize_session=False)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
 
         if Usuario.query.filter_by(papel='admin').count() > 0:
             return

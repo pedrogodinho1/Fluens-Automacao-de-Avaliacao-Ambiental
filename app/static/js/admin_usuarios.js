@@ -766,7 +766,10 @@
 
     if (btnLimparFiltros) {
         btnLimparFiltros.addEventListener('click', () => {
-            if (inputBusca) inputBusca.value = '';
+            if (inputBusca) {
+                inputBusca.value = '';
+                inputBusca.dispatchEvent(new Event('change'));
+            }
             if (selectPapel) selectPapel.value = '';
             if (selectStatus) selectStatus.value = '';
             if (selectOrdem) selectOrdem.value = 'nome_asc';

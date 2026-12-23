@@ -5,6 +5,7 @@ document.addEventListener('DOMContentLoaded', function () {
     initFlashAlerts();
     initDropzone('arquivo-excel', 'dropzone-excel', 'file-card-excel', 'file-name-excel', 'file-size-excel', 'btn-clear-excel');
     initDropzone('arquivo-pdf', 'dropzone-pdf', 'file-card-pdf', 'file-name-pdf', 'file-size-pdf', 'btn-clear-pdf');
+    initSearchClearButtons();
     initTableFilters();
     initUploadSubmitFeedback();
 
@@ -369,6 +370,69 @@ document.addEventListener('DOMContentLoaded', function () {
             btn.addEventListener('click', function () {
                 const alvo = document.getElementById(btn.dataset.dismissTarget);
                 if (alvo) alvo.classList.add('hidden');
+            });
+        });
+    }
+
+    /**
+     * Substitui o X nativo do navegador por um botão Lucide discreto em todas as barras de pesquisa.
+     */
+    function initSearchClearButtons() {
+        const SVG_X =
+            '<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+            '<line x1="18" y1="6" x2="6" y2="18"/>' +
+            '<line x1="6" y1="6" x2="18" y2="18"/>' +
+            '</svg>';
+
+        document.querySelectorAll('input[type="search"]').forEach(function (input) {
+            if (input.dataset.customClear === '1') return;
+            input.dataset.customClear = '1';
+
+            let container = input.parentElement;
+            const jaPosicionado = container && (
+                container.classList.contains('relative') ||
+                container.classList.contains('search-input-wrap')
+            );
+
+            if (!jaPosicionado && container) {
+                const wrap = document.createElement('span');
+                wrap.className = 'search-input-wrap';
+                if (input.classList.contains('w-full')) {
+                    wrap.classList.add('w-full');
+                }
+                if (input.classList.contains('sm:w-64')) {
+                    wrap.classList.add('sm:w-64');
+                }
+                container.insertBefore(wrap, input);
+                wrap.appendChild(input);
+                container = wrap;
+            }
+
+            if (!container) return;
+            input.classList.add('search-input-with-clear');
+
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'search-clear-btn';
+            btn.setAttribute('aria-label', 'Limpar pesquisa');
+            btn.setAttribute('title', 'Limpar pesquisa');
+            btn.innerHTML = SVG_X;
+            btn.hidden = !input.value;
+            container.appendChild(btn);
+
+            function sincronizarVisibilidade() {
+                btn.hidden = !input.value;
+            }
+
+            input.addEventListener('input', sincronizarVisibilidade);
+            input.addEventListener('change', sincronizarVisibilidade);
+            input.addEventListener('search', sincronizarVisibilidade);
+
+            btn.addEventListener('click', function () {
+                input.value = '';
+                sincronizarVisibilidade();
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.focus();
             });
         });
     }

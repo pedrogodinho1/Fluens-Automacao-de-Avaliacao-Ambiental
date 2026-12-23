@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 import sqlite3
 import unittest
 
@@ -448,6 +449,63 @@ class TestAdminBackend(unittest.TestCase):
         resp_cad = self.user_client.get('/cadastro')
         self.assertEqual(resp_cad.status_code, 302)
         self.assertTrue(resp_cad.headers.get('Location', '').endswith('/dashboard'))
+
+    def test_tela_logs_retencao_7_dias_busca_acao_e_paginacao(self):
+        self._login_admin()
+
+        with app.app_context():
+            agora_naive = datetime.now(timezone.utc).replace(tzinfo=None)
+            log_antigo = LogAuditoria(
+                usuario_email='antigo@fluens.local',
+                usuario_nome='Usuario Antigo',
+                categoria='operacao',
+                acao='ia_pergunta',
+                detalhes='Consulta antiga com mais de 7 dias.',
+                ip='127.0.0.1',
+                rota='/api/ia/perguntar',
+                criado_em=agora_naive - timedelta(days=8),
+            )
+            log_ia = LogAuditoria(
+                usuario_email='user1@fluens.local',
+                usuario_nome='user1',
+                categoria='operacao',
+                acao='ia_pergunta',
+                detalhes='Consultou Assistente IA (escopo=todas).',
+                ip='127.0.0.1',
+                rota='/api/ia/perguntar',
+                criado_em=agora_naive - timedelta(hours=2),
+            )
+            db.session.add_all([log_antigo, log_ia])
+            db.session.commit()
+
+        # Ao consultar /api/admin/logs, registro com 8 dias é removido automaticamente
+        resp_api = self.admin_client.get('/api/admin/logs?busca=Assistente%20IA')
+        self.assertEqual(resp_api.status_code, 200)
+        dados = resp_api.get_json()
+        self.assertEqual(dados['retencao_dias'], 7)
+        self.assertEqual(dados['paginacao']['por_pagina'], 20)
+        self.assertEqual(dados['paginacao']['total'], 1)
+        self.assertEqual(dados['logs'][0]['usuario_nome'], 'user1')
+        self.assertEqual(dados['logs'][0]['acao_rotulo'], 'Usou o Assistente IA')
+        self.assertTrue(dados['logs'][0]['criado_em'].endswith('Z'))
+
+        with app.app_context():
+            self.assertIsNone(LogAuditoria.query.filter_by(usuario_email='antigo@fluens.local').first())
+
+        # Tela HTML /admin/logs renderiza busca, filtros, paginação e script externo
+        resp_html = self.admin_client.get('/admin/logs')
+        self.assertEqual(resp_html.status_code, 200)
+        html = resp_html.get_data(as_text=True)
+        for marcador in (
+            'busca-logs',
+            'filtro-categoria-logs',
+            'filtro-usuario-logs',
+            'logs-paginacao-bar',
+            'Retenção: 7 dias',
+            'Usou o Assistente IA',
+            'admin_logs.js',
+        ):
+            self.assertIn(marcador, html)
 
 
 if __name__ == '__main__':

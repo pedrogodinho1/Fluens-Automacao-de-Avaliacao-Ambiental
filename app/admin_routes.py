@@ -3,6 +3,7 @@ from flask_login import current_user
 from jinja2 import TemplateNotFound
 from app.admin_service import (
     CATEGORIAS_LOG,
+    ROTULOS_CATEGORIAS_LOG,
     atualizar_permissoes_usuario_admin,
     atualizar_usuario_admin,
     criar_usuario_admin,
@@ -243,12 +244,14 @@ def logs():
         usuario_id=usuario_id,
         acao=acao,
         pagina=pagina,
+        por_pagina=20,
     )
     return _renderizar_tela_ou_json(
         'admin_logs.html',
         {
             'tela': 'admin_logs',
             'categorias': CATEGORIAS_LOG,
+            'rotulos_categorias': ROTULOS_CATEGORIAS_LOG,
             'filtros': {
                 'busca': busca,
                 'categoria': categoria,
@@ -268,7 +271,7 @@ def api_listar_logs():
     usuario_id = request.args.get('usuario_id') or None
     acao = request.args.get('acao', '')
     pagina = request.args.get('pagina', 1)
-    por_pagina = request.args.get('por_pagina', 40)
+    por_pagina = request.args.get('por_pagina', 20)
     dados = listar_logs_auditoria(
         busca=busca,
         categoria=categoria,

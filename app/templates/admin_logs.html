@@ -1,0 +1,196 @@
+{% extends "base.html" %}
+
+{% block title %}Logs - Fluens{% endblock %}
+
+{% block content %}
+<div id="admin-logs-app"
+     class="space-y-6 py-2"
+     data-logs="{{ logs | tojson | forceescape }}"
+     data-paginacao="{{ paginacao | tojson | forceescape }}"
+     data-kpis="{{ kpis | tojson | forceescape }}"
+     data-retencao-dias="{{ retencao_dias }}">
+
+    <div class="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+        <div class="max-w-2xl">
+            <div class="inline-flex items-center space-x-2 text-xs font-mono text-[#0284C7] mb-2 font-semibold">
+                <span>ADMINISTRAÇÃO</span>
+                <span class="text-slate-300">/</span>
+                <span class="text-slate-500 font-normal">AUDITORIA DO SISTEMA</span>
+            </div>
+            <h1 class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">
+                Logs
+            </h1>
+            <p class="text-sm text-slate-600 mt-1.5 leading-relaxed">
+                Acompanhe em tempo real o que cada usuário realiza no sistema. Registros com mais de {{ retencao_dias }} dias são removidos automaticamente.
+            </p>
+        </div>
+
+        <button type="button" id="btn-atualizar-logs" class="btn-industrial-secondary self-start sm:self-auto shrink-0">
+            <svg id="icone-atualizar-logs" class="shrink-0" xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+                <path d="M21 3v5h-5"/>
+                <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+                <path d="M8 16H3v5"/>
+            </svg>
+            <span>Atualizar</span>
+        </button>
+    </div>
+
+    <div id="logs-erro-banner" class="hidden p-3.5 rounded-lg border bg-rose-50 border-rose-200 text-rose-800 text-xs font-medium flex items-center justify-between gap-3" role="alert">
+        <div class="flex items-center space-x-2">
+            <span class="font-bold">[ERRO]</span>
+            <span id="logs-erro-texto">Não foi possível carregar os registros de log.</span>
+        </div>
+        <button type="button" id="logs-erro-fechar" aria-label="Fechar aviso" class="p-1 rounded text-rose-500 hover:text-rose-800 hover:bg-rose-100 transition-colors shrink-0">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <line x1="18" y1="6" x2="6" y2="18"/>
+                <line x1="6" y1="6" x2="18" y2="18"/>
+            </svg>
+        </button>
+    </div>
+
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="telemetry-card">
+            <span class="telemetry-label">Eventos ({{ retencao_dias }} dias)</span>
+            <div id="kpi-logs-total" class="telemetry-value text-slate-900">{{ kpis.total }}</div>
+            <div class="telemetry-subtext">registros ativos em auth.db</div>
+        </div>
+        <div class="telemetry-card">
+            <span class="telemetry-label">Operações</span>
+            <div id="kpi-logs-operacao" class="telemetry-value text-slate-900">{{ kpis.operacao }}</div>
+            <div class="telemetry-subtext">planilhas, PDFs, alertas e IA</div>
+        </div>
+        <div class="telemetry-card">
+            <span class="telemetry-label">Autenticação</span>
+            <div id="kpi-logs-auth" class="telemetry-value text-emerald-700">{{ kpis.auth }}</div>
+            <div class="telemetry-subtext">logins, cadastros e senhas</div>
+        </div>
+        <div class="telemetry-card">
+            <span class="telemetry-label">Segurança</span>
+            <div id="kpi-logs-seguranca" class="telemetry-value {% if kpis.seguranca > 0 %}text-rose-700{% else %}text-slate-600{% endif %}">{{ kpis.seguranca }}</div>
+            <div class="telemetry-subtext">falhas e acessos negados</div>
+        </div>
+    </div>
+
+    <div class="station-card">
+        <div class="station-card-header">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="w-2.5 h-2.5 rounded-full bg-[#0284C7]"></span>
+                <span class="font-mono text-xs font-bold text-slate-800 uppercase tracking-wide">Histórico de Atividades</span>
+                <span id="contador-logs-visiveis" class="file-spec-tag tabular-nums">{{ paginacao.total }} {{ 'registro' if paginacao.total == 1 else 'registros' }}</span>
+                <span class="file-spec-tag">Retenção: {{ retencao_dias }} dias</span>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 w-full md:w-auto">
+                <div class="relative flex-1 sm:flex-initial min-w-[220px]">
+                    <svg class="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="11" cy="11" r="8"/>
+                        <path d="m21 21-4.3-4.3"/>
+                    </svg>
+                    <input type="search"
+                           id="busca-logs"
+                           value="{{ filtros.busca }}"
+                           placeholder="Buscar por usuário ou ação..."
+                           aria-label="Pesquisar logs por usuário ou ação"
+                           class="table-search-input w-full sm:w-64 pl-8">
+                </div>
+
+                <select id="filtro-categoria-logs" aria-label="Filtrar por categoria" class="table-search-input">
+                    <option value="">Todas as categorias</option>
+                    {% for cat in categorias %}
+                    <option value="{{ cat }}" {% if filtros.categoria == cat %}selected{% endif %}>{{ rotulos_categorias.get(cat, cat) }}</option>
+                    {% endfor %}
+                </select>
+
+                <select id="filtro-usuario-logs" aria-label="Filtrar por usuário" class="table-search-input max-w-[220px]">
+                    <option value="">Todos os usuários</option>
+                    {% for u in usuarios_filtro %}
+                    <option value="{{ u.id }}" {% if filtros.usuario_id|string == u.id|string %}selected{% endif %}>{{ u.nome }} ({{ u.email }})</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="lab-table">
+                <thead>
+                    <tr>
+                        <th class="text-left">Data / Horário</th>
+                        <th class="text-left">Usuário</th>
+                        <th class="text-left">Ação Realizada</th>
+                        <th class="text-left">Categoria</th>
+                        <th class="text-left">Rota / IP</th>
+                    </tr>
+                </thead>
+                <tbody id="tabela-logs-tbody">
+                    {% for log in logs %}
+                    <tr data-log-row-id="{{ log.id }}">
+                        <td class="font-mono text-slate-600 whitespace-nowrap tabular-nums" data-log-iso="{{ log.criado_em or '' }}">
+                            {{ log.criado_em[:19].replace('T', ' ') if log.criado_em else '—' }}
+                        </td>
+                        <td>
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <span class="text-slate-500 flex items-center justify-center shrink-0" aria-hidden="true">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-circle-user-round preview-icon">
+                                        <path d="M17.925 20.056a6 6 0 0 0-11.851.001"/>
+                                        <circle cx="12" cy="11" r="4"/>
+                                        <circle cx="12" cy="12" r="10"/>
+                                    </svg>
+                                </span>
+                                <div class="min-w-0">
+                                    <p class="font-semibold text-slate-900 truncate">{{ log.usuario_nome }}</p>
+                                    <p class="text-[11px] font-mono text-slate-500 truncate">{{ log.usuario_email }}</p>
+                                </div>
+                            </div>
+                        </td>
+                        <td>
+                            <div class="min-w-0 max-w-md">
+                                <p class="font-semibold text-slate-900">{{ log.acao_rotulo }}</p>
+                                {% if log.detalhes %}
+                                <p class="text-[11px] text-slate-500 mt-0.5 leading-snug">{{ log.detalhes }}</p>
+                                {% endif %}
+                            </div>
+                        </td>
+                        <td class="whitespace-nowrap">
+                            {% if log.categoria == 'seguranca' %}
+                            <span class="stamp-badge stamp-violacao">{{ log.categoria_rotulo }}</span>
+                            {% elif log.categoria == 'admin' %}
+                            <span class="stamp-badge stamp-atencao">{{ log.categoria_rotulo }}</span>
+                            {% elif log.categoria == 'operacao' %}
+                            <span class="stamp-badge bg-slate-100 text-slate-700 border border-slate-300">{{ log.categoria_rotulo }}</span>
+                            {% else %}
+                            <span class="stamp-badge stamp-info">{{ log.categoria_rotulo }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="font-mono text-[11px] text-slate-500 whitespace-nowrap">
+                            <div>{{ log.rota or '/' }}</div>
+                            {% if log.ip %}
+                            <div class="text-[10px] text-slate-400">{{ log.ip }}</div>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div id="logs-estado-vazio" class="{% if logs %}hidden {% endif %}px-6 py-12 text-center">
+            <p class="text-sm font-semibold text-slate-800">Nenhum registro de log encontrado.</p>
+            <p class="text-xs text-slate-500 mt-1">Tente limpar a busca ou alterar os filtros de categoria e usuário.</p>
+            <button type="button" id="btn-limpar-filtros-logs" class="btn-industrial-secondary mt-4">
+                Limpar filtros
+            </button>
+        </div>
+
+        <div id="logs-paginacao-bar" class="{% if not logs %}hidden {% endif %}px-5 py-3 bg-[#f8fafc] border-t border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <p id="logs-paginacao-resumo" class="text-[11px] font-mono text-slate-500 tabular-nums">
+                Exibindo 1–{{ logs | length }} de {{ paginacao.total }} {{ 'registro' if paginacao.total == 1 else 'registros' }} • Página {{ paginacao.pagina }} de {{ paginacao.total_paginas }}
+            </p>
+            <nav id="logs-paginacao-controles" class="flex items-center gap-1" aria-label="Paginação dos logs"></nav>
+        </div>
+    </div>
+
+</div>
+
+<script src="{{ url_for('static', filename='js/admin_logs.js', v='2') }}"></script>
+{% endblock %}

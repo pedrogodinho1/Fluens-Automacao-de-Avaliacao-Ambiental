@@ -1,6 +1,9 @@
+from datetime import datetime, timedelta, timezone
 import logging
 import math
 import re
+import threading
+import time
 from flask import has_request_context, request
 from flask_login import current_user
 from sqlalchemy import case, func, or_
@@ -19,6 +22,7 @@ from app.models import (
     PERMISSOES_DISPONIVEIS,
     LogAuditoria,
     Usuario,
+    normalizar_texto,
 )
 from app.utils import obter_logger
 
@@ -26,6 +30,73 @@ from app.utils import obter_logger
 _LOGGER = logging.getLogger(__name__)
 _REGEX_CONTROLE = re.compile(r'[\x00-\x1f\x7f]+')
 CATEGORIAS_LOG = ('auth', 'operacao', 'admin', 'seguranca')
+RETENCAO_LOGS_DIAS = 7
+_INTERVALO_EXPURGO_SEGUNDOS = 600
+_EXPURGO_LOCK = threading.Lock()
+_ULTIMO_EXPURGO_MONO = 0.0
+
+ROTULOS_CATEGORIAS_LOG = {
+    'auth': 'Autenticação',
+    'operacao': 'Operação',
+    'admin': 'Administração',
+    'seguranca': 'Segurança',
+}
+
+ROTULOS_ACOES_LOG = {
+    'login_sucesso': 'Login realizado',
+    'login_falha': 'Falha no login',
+    'cadastro': 'Conta cadastrada',
+    'logout': 'Sessão encerrada',
+    'esqueci_senha': 'Recuperação de senha',
+    'redefinir_senha': 'Senha redefinida',
+    'alterar_senha': 'Alterou a própria senha',
+    'importar_excel': 'Importou planilha Excel',
+    'importar_pdf': 'Importou laudo PDF',
+    'baixar_pdf': 'Baixou relatório PDF',
+    'excluir_laudo': 'Excluiu laudo da sessão',
+    'limpar_laudos': 'Limpou laudos da sessão',
+    'enviar_alerta_email': 'Enviou alerta por e-mail',
+    'ia_pergunta': 'Usou o Assistente IA',
+    'ia_diagnostico': 'Gerou diagnóstico com IA',
+    'parecer_ia': 'Gerou parecer com IA',
+    'admin_criar_usuario': 'Criou conta de usuário',
+    'admin_editar_usuario': 'Editou ficha de usuário',
+    'admin_redefinir_senha': 'Redefiniu senha de usuário',
+    'admin_atualizar_permissoes': 'Atualizou permissões',
+    'admin_excluir_usuario': 'Excluiu conta de usuário',
+    'acesso_negado': 'Acesso negado',
+}
+
+
+def rotulo_acao_log(acao: str) -> str:
+    return ROTULOS_ACOES_LOG.get(acao, acao.replace('_', ' ').capitalize() if acao else 'Evento')
+
+
+def expurgar_logs_expirados(dias: int = RETENCAO_LOGS_DIAS) -> int:
+    """Remove automaticamente registros de auditoria mais antigos que o prazo de retenção (7 dias)."""
+    global _ULTIMO_EXPURGO_MONO
+    limite = (datetime.now(timezone.utc) - timedelta(days=max(1, int(dias)))).replace(tzinfo=None)
+    try:
+        removidos = (
+            LogAuditoria.query.filter(LogAuditoria.criado_em < limite)
+            .delete(synchronize_session=False)
+        )
+        db.session.commit()
+        with _EXPURGO_LOCK:
+            _ULTIMO_EXPURGO_MONO = time.monotonic()
+        return int(removidos or 0)
+    except Exception:
+        db.session.rollback()
+        obter_logger(_LOGGER).warning("Falha ao expurgar logs de auditoria expirados.")
+        return 0
+
+
+def _expurgar_se_necessario() -> None:
+    agora = time.monotonic()
+    with _EXPURGO_LOCK:
+        if (agora - _ULTIMO_EXPURGO_MONO) < _INTERVALO_EXPURGO_SEGUNDOS:
+            return
+    expurgar_logs_expirados(RETENCAO_LOGS_DIAS)
 
 
 def _limpar_texto(valor: str, max_len: int) -> str:
@@ -86,6 +157,8 @@ def registrar_log_auditoria(
     except Exception:
         db.session.rollback()
         obter_logger(_LOGGER).warning("Falha ao gravar log de auditoria (%s).", acao)
+        return
+    _expurgar_se_necessario()
 
 
 def listar_usuarios_admin(
@@ -412,17 +485,19 @@ def listar_logs_auditoria(
     usuario_id: int | None = None,
     acao: str = '',
     pagina: int = 1,
-    por_pagina: int = 40,
+    por_pagina: int = 20,
 ) -> dict:
-    """Consulta paginada dos logs de auditoria em auth.db com KPIs por categoria e filtros."""
+    """Consulta paginada dos logs de auditoria em auth.db com retenção de 7 dias, KPIs e filtros."""
+    expurgar_logs_expirados(RETENCAO_LOGS_DIAS)
+
     try:
         pagina_limpa = max(1, int(pagina))
     except (TypeError, ValueError):
         pagina_limpa = 1
     try:
-        por_pagina_limpo = max(10, min(100, int(por_pagina)))
+        por_pagina_limpo = max(1, min(100, int(por_pagina)))
     except (TypeError, ValueError):
-        por_pagina_limpo = 40
+        por_pagina_limpo = 20
 
     kpis_row = db.session.query(
         func.count(LogAuditoria.id),
@@ -436,15 +511,21 @@ def listar_logs_auditoria(
     termo = _limpar_texto(busca, 120).lower()
     if termo:
         padrao = f"%{_escapar_like(termo)}%"
-        consulta = consulta.filter(
-            or_(
-                func.lower(LogAuditoria.usuario_email).like(padrao, escape='\\'),
-                func.lower(LogAuditoria.usuario_nome).like(padrao, escape='\\'),
-                func.lower(LogAuditoria.acao).like(padrao, escape='\\'),
-                func.lower(LogAuditoria.detalhes).like(padrao, escape='\\'),
-                func.lower(LogAuditoria.rota).like(padrao, escape='\\'),
-            )
-        )
+        termo_norm = normalizar_texto(termo)
+        acoes_casadas = [
+            cod for cod, rotulo in ROTULOS_ACOES_LOG.items()
+            if termo_norm and termo_norm in normalizar_texto(rotulo)
+        ]
+        condicoes_busca = [
+            func.lower(LogAuditoria.usuario_email).like(padrao, escape='\\'),
+            func.lower(LogAuditoria.usuario_nome).like(padrao, escape='\\'),
+            func.lower(LogAuditoria.acao).like(padrao, escape='\\'),
+            func.lower(LogAuditoria.detalhes).like(padrao, escape='\\'),
+            func.lower(LogAuditoria.rota).like(padrao, escape='\\'),
+        ]
+        if acoes_casadas:
+            condicoes_busca.append(LogAuditoria.acao.in_(acoes_casadas))
+        consulta = consulta.filter(or_(*condicoes_busca))
 
     if categoria in CATEGORIAS_LOG:
         consulta = consulta.filter(LogAuditoria.categoria == categoria)
@@ -471,13 +552,21 @@ def listar_logs_auditoria(
         .all()
     )
 
+    logs_formatados = []
+    for item in itens:
+        dados_item = item.para_dict()
+        dados_item['acao_rotulo'] = rotulo_acao_log(item.acao)
+        dados_item['categoria_rotulo'] = ROTULOS_CATEGORIAS_LOG.get(item.categoria, item.categoria)
+        logs_formatados.append(dados_item)
+
     usuarios_filtro = [
         {'id': u.id, 'nome': u.nome, 'email': u.email}
         for u in Usuario.query.order_by(func.lower(Usuario.nome)).all()
     ]
 
     return {
-        'logs': [item.para_dict() for item in itens],
+        'logs': logs_formatados,
+        'retencao_dias': RETENCAO_LOGS_DIAS,
         'paginacao': {
             'pagina': pagina_efetiva,
             'por_pagina': por_pagina_limpo,

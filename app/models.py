@@ -707,7 +707,7 @@ class LogAuditoria(db.Model):
     def para_dict(self) -> dict:
         return {
             'id': self.id,
-            'criado_em': self.criado_em.isoformat() if self.criado_em else None,
+            'criado_em': f"{self.criado_em.isoformat()}Z" if self.criado_em else None,
             'usuario_id': self.usuario_id,
             'usuario_email': self.usuario_email,
             'usuario_nome': self.usuario_nome,
